@@ -29,6 +29,7 @@ export default function robots(): MetadataRoute.Robots {
           "Bingbot",
         ],
         allow: ["/tequilitros", "/llms.txt"],
+        disallow: ["/administration/", "/api/", "/pospress/", "/timeclock/", "/liquors/", "/cash-cuts/"],
       },
     ],
     sitemap: `${siteUrl}/sitemap.xml`,

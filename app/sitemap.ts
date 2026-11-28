@@ -3,12 +3,9 @@ import type { MetadataRoute } from "next";
 const siteUrl = "https://www.destiladoradelnorte.com";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const now = new Date();
-
   return [
     {
       url: `${siteUrl}/tequilitros`,
-      lastModified: now,
       changeFrequency: "weekly",
       priority: 1.0,
       images: [
@@ -25,19 +22,16 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
     {
       url: `${siteUrl}/privacy-policy`,
-      lastModified: now,
       changeFrequency: "yearly",
       priority: 0.2,
     },
     {
       url: `${siteUrl}/terms-of-service`,
-      lastModified: now,
       changeFrequency: "yearly",
       priority: 0.2,
     },
     {
       url: `${siteUrl}/llms.txt`,
-      lastModified: now,
       changeFrequency: "weekly",
       priority: 0.8,
     },

@@ -13,11 +13,11 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "Bartender para Eventos, Barras Móviles y Mixología | Tequilitros Eventos",
+    default: "Barra móvil para eventos en Colotlán | Tequilitros",
     template: "%s | Tequilitros Eventos",
   },
   description:
-    "Servicio profesional de bartender para eventos, barras móviles, mixología y cantaritos de tequila para bodas, XV años y fiestas. Paquetes para eventos desde $90/persona. Jalisco y Zacatecas. ¡Cotiza tu fecha!",
+    "Barra móvil y bebidas para bodas, fiestas y eventos en el norte de Jalisco y sur de Zacatecas. Tequilitros, con base en Colotlán. Cotiza por WhatsApp.",
   keywords: [
     // Búsqueda de Bartender y Servicio
     "bartender para eventos",
@@ -70,12 +70,8 @@ export const metadata: Metadata = {
     "bartender Zacatecas",
     "barra móvil Jalisco",
     "barra móvil Zacatecas",
-    "barra móvil Guadalajara",
-    "barra móvil Zapopan",
     "barra móvil Colotlán",
-    "barra móvil Jerez",
     "barra móvil Tlaltenango",
-    "barra móvil Fresnillo",
     "Destiladora del Norte",
   ],
   authors: [{ name: "Tequilitros Eventos", url: `${siteUrl}/tequilitros` }],
@@ -102,9 +98,9 @@ export const metadata: Metadata = {
     locale: "es_MX",
     url: "/tequilitros",
     siteName: "Tequilitros Eventos",
-    title: "Bartender para Eventos, Barras Móviles y Mixología | Tequilitros Eventos",
+    title: "Barra móvil para eventos en Colotlán | Tequilitros",
     description:
-      "Servicio profesional de bartender para eventos, barras móviles, mixología y cantaritos de 32 oz para bodas, XV años y fiestas. Paquetes desde $90/persona en Jalisco y Zacatecas.",
+      "Barra móvil y bebidas para eventos en el norte de Jalisco y sur de Zacatecas. Cotiza tu fecha con Tequilitros por WhatsApp.",
     images: [
       {
         url: "/tequilitros/productos/cantarito.png",
@@ -122,9 +118,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Bartender para Eventos y Barras Móviles | Tequilitros Eventos",
+    title: "Barra móvil para eventos en Colotlán | Tequilitros",
     description:
-      "Servicio de bartender para eventos, barras móviles y paquetes de mixología desde $90 MXN/persona. Bodas, XV años y fiestas en Jalisco y Zacatecas.",
+      "Barra móvil y bebidas para eventos en el norte de Jalisco y sur de Zacatecas. Cotiza por WhatsApp.",
     images: ["/tequilitros/productos/cantarito.png"],
   },
   robots: {
