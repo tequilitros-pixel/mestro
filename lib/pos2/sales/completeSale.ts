@@ -33,7 +33,7 @@ export async function completeSale(input: Input) {
     await requireActiveTerminal(tx, { terminalId: input.terminalId, branchId: order.branchId });
     if (input.cashSessionId !== order.cashSessionId) throw new DomainError("CASH_SESSION_NOT_OPEN", { cashSessionId: input.cashSessionId });
     const session = await lockCashSession(tx, input.cashSessionId);
-    if (session.status !== "OPEN" || session.branchId !== order.branchId || session.registerId !== order.registerId) throw new DomainError("CASH_SESSION_NOT_OPEN", { cashSessionId: session.id });
+    if (session.status !== "OPEN" || session.branchId !== order.branchId || session.registerId !== order.registerId || session.openedById !== input.actor.id) throw new DomainError("CASH_SESSION_NOT_OPEN", { cashSessionId: session.id }, "No tienes una sesión de caja propia abierta en esta sucursal.");
 
     const payments = validatePayments(input.payments, order.total.toFixed(2));
     for (const method of new Set(payments.map((payment) => payment.method))) await requireCapability(tx, input.actor, `pos.payment.${method.toLowerCase()}` as "pos.payment.cash" | "pos.payment.card" | "pos.payment.transfer", order.branchId);

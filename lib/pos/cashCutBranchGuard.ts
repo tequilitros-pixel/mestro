@@ -53,14 +53,14 @@ export async function getPosSaleBranchOptions(
       ? `Tu corte abierto está en ${ownCuts[0].branch.name}. Para vender en otra sucursal, primero cierra ese corte.`
       : null;
   const cuts = branches.length ? await db.cashCut.findMany({
-    where: { status: "ABIERTO", branchId: { in: branches.map((branch) => branch.id) } },
+    where: { status: "ABIERTO", responsibleId: userId, archivedAt: null, branchId: { in: branches.map((branch) => branch.id) } },
     orderBy: { openedAt: "desc" },
     select: { id: true, branchId: true, responsibleId: true, eventStockIsolated: true, event: { select: { clientName: true } } },
   }) : [];
   const openCutByBranch = new Map<string, (typeof cuts)[number]>();
   for (const cut of cuts) {
     const previous = openCutByBranch.get(cut.branchId);
-    if (!previous || (cut.responsibleId === userId && previous.responsibleId !== userId)) openCutByBranch.set(cut.branchId, cut);
+    if (!previous && cut.responsibleId === userId) openCutByBranch.set(cut.branchId, cut);
   }
   return {
     branches: branches.map((branch) => ({ ...branch, openCashCutId: openCutByBranch.get(branch.id)?.id ?? null, openEventName: openCutByBranch.get(branch.id)?.eventStockIsolated ? (openCutByBranch.get(branch.id)?.event?.clientName ?? null) : null })),

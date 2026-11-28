@@ -187,8 +187,6 @@ export default function PosSellClient({
   const [managers, setManagers] = useState<Employee[]>([]);
   const [configuredDiscounts, setConfiguredDiscounts] = useState<Array<{ id: string; name: string; percent: number }>>([]);
   const [discountBlockedBy, setDiscountBlockedBy] = useState<string | null>(null);
-  const [localOpenBranches, setLocalOpenBranches] = useState<Set<string>>(new Set());
-  const [isOnline, setIsOnline] = useState(true);
   const [completedReceipt, setCompletedReceipt] = useState<ReceiptData | null>(null);
   const [showPendingTabModal, setShowPendingTabModal] = useState(false);
   const [pendingCustomerName, setPendingCustomerName] = useState("");
@@ -198,21 +196,6 @@ export default function PosSellClient({
 
   useEffect(() => {
     let cancelled = false;
-    const syncConnectionState = () => setIsOnline(navigator.onLine);
-    syncConnectionState();
-    window.addEventListener("online", syncConnectionState);
-    window.addEventListener("offline", syncConnectionState);
-
-    window.setTimeout(() => {
-      const open = navigator.onLine
-        ? new Set<string>()
-        : new Set(
-            branchOptions
-              .filter((branch) => localStorage.getItem(`maestro:open-cash-cut:${branch.id}`))
-              .map((branch) => branch.id),
-          );
-      if (!cancelled) setLocalOpenBranches(open);
-    }, 0);
     const cachedCatalog = localStorage.getItem("maestro:pos-catalog");
     if (cachedCatalog) {
       window.setTimeout(() => {
@@ -266,8 +249,6 @@ export default function PosSellClient({
 
     return () => {
       cancelled = true;
-      window.removeEventListener("online", syncConnectionState);
-      window.removeEventListener("offline", syncConnectionState);
     };
   }, [branchOptions]);
 
@@ -283,7 +264,7 @@ export default function PosSellClient({
   }, [branchId]);
 
   const branch = branchOptions.find((b) => b.id === branchId) ?? null;
-  const hasOpenCut = Boolean(branch?.openCashCutId) || (!isOnline && localOpenBranches.has(branchId));
+  const hasOpenCut = Boolean(branch?.openCashCutId);
 
   const activeCategory = categories?.find((c) => c.id === activeCategoryId) ?? null;
 
@@ -552,7 +533,7 @@ export default function PosSellClient({
             <AlertIcon className="h-5 w-5 shrink-0 text-secondary" />
             <div className="flex-1">
               <p className="text-sm font-semibold text-on-surface">
-                {branch.name} no tiene un corte de caja abierto.
+                No tienes un corte de caja propio abierto en {branch.name}.
               </p>
               <p className="text-xs text-on-surface-variant">
                 Ábrelo antes de cobrar en esta sucursal.

@@ -256,17 +256,14 @@ export async function POST(request: NextRequest) {
   // Cuando hay varias cajas en la misma sucursal, nunca mandar la venta
   // del cajero al corte (o evento) de otro empleado por elegir el más reciente.
   const openCashCut = await prisma.cashCut.findFirst({
-    where: { branchId, status: "ABIERTO", responsibleId: user.id },
-    orderBy: { openedAt: "desc" },
-  }) ?? await prisma.cashCut.findFirst({
-    where: { branchId, status: "ABIERTO" },
+    where: { branchId, status: "ABIERTO", responsibleId: user.id, archivedAt: null },
     orderBy: { openedAt: "desc" },
   });
 
   if (!openCashCut) {
     return NextResponse.json(
-      { error: "Esta sucursal no tiene un corte de caja abierto. Ábrelo antes de cobrar." },
-      { status: 400 }
+      { error: "No tienes un corte de caja propio abierto en esta sucursal. Abre tu corte antes de cobrar.", code: "CASH_SESSION_NOT_OPEN" },
+      { status: 409 }
     );
   }
 
@@ -550,11 +547,12 @@ export async function POST(request: NextRequest) {
     await setRlsContext(tx, user);
     await lockCashCutOwner(tx, user.id);
     await assertCashCutBranch(tx, user.id, branchId);
-    const lockedCuts = await tx.$queryRaw<Array<{ status: string }>>`
-      SELECT "status" FROM "CashCut" WHERE "id" = ${openCashCut.id} FOR UPDATE
+    const lockedCuts = await tx.$queryRaw<Array<{ status: string; responsibleId: string; branchId: string; archivedAt: Date | null }>>`
+      SELECT "status", "responsibleId", "branchId", "archivedAt" FROM "CashCut" WHERE "id" = ${openCashCut.id} FOR UPDATE
     `;
-    if (lockedCuts[0]?.status !== "ABIERTO") {
-      throw new DomainError("CASH_SESSION_NOT_OPEN", { cashCutId: openCashCut.id });
+    const lockedCut = lockedCuts[0];
+    if (!lockedCut || lockedCut.status !== "ABIERTO" || lockedCut.responsibleId !== user.id || lockedCut.branchId !== branchId || lockedCut.archivedAt !== null) {
+      throw new DomainError("CASH_SESSION_NOT_OPEN", { cashCutId: openCashCut.id }, "No tienes un corte de caja propio abierto en esta sucursal. Abre tu corte antes de cobrar.");
     }
     const createdSale = await tx.posSale.create({
       data: {
