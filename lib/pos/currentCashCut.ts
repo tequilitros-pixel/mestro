@@ -19,7 +19,7 @@ export async function getCurrentPospressCashCut(
   const branchWhere: Prisma.CashCutWhereInput = allowedBranchIds
     ? { branchId: { in: allowedBranchIds } }
     : {};
-  const baseWhere: Prisma.CashCutWhereInput = { status: "ABIERTO", ...branchWhere };
+  const baseWhere: Prisma.CashCutWhereInput = { status: "ABIERTO", archivedAt: null, ...branchWhere };
   const select = {
     id: true,
     code: true,
@@ -27,15 +27,8 @@ export async function getCurrentPospressCashCut(
     branch: { select: { id: true, name: true } },
   } as const;
 
-  const ownCut = await prisma.cashCut.findFirst({
-    where: { AND: [baseWhere, { responsibleId: user.id }] },
-    orderBy: { openedAt: "desc" },
-    select,
-  });
-  if (ownCut) return ownCut;
-
   return prisma.cashCut.findFirst({
-    where: baseWhere,
+    where: { AND: [baseWhere, { responsibleId: user.id }] },
     orderBy: { openedAt: "desc" },
     select,
   });

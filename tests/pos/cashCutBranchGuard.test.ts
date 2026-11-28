@@ -45,7 +45,7 @@ test("un corte cerrado no bloquea el cambio de sucursal ni se confunde con el de
 
 test("POS solo ofrece Centro, sin elegir Canoas por orden alfabético", async () => {
   const result = await getPosSaleBranchOptions(database([ownCut, otherCut]), "damaris", ["canoas", "centro"]);
-  assert.deepEqual(result.branches, [{ ...branches[1], openCashCutId: "centro-cut" }]);
+  assert.deepEqual(result.branches, [{ ...branches[1], openCashCutId: "centro-cut", openEventName: null }]);
   assert.match(result.branchLockMessage!, /primero cierra ese corte/);
 });
 
@@ -65,5 +65,18 @@ test("cortes propios en varias sucursales bloquean el cobro hasta resolver el co
 test("sin corte propio se conserva el acceso asignado; otros responsables no fijan la sucursal", async () => {
   const result = await getPosSaleBranchOptions(database([otherCut]), "damaris", ["canoas", "centro"]);
   assert.equal(result.branches.length, 2);
+  assert.ok(result.branches.every((branch) => branch.openCashCutId === null));
   assert.equal(result.branchLockMessage, null);
+});
+
+test("Eduardo sin corte propio no hereda el corte de Alegría en Canoas", async () => {
+  const db = database([{ ...otherCut, responsibleId: "alegria" }]);
+  const result = await getPosSaleBranchOptions(db, "eduardo", ["canoas"]);
+  assert.deepEqual(result.branches, [{ ...branches[0], openCashCutId: null, openEventName: null }]);
+});
+
+test("Eduardo con corte propio en Canoas puede cobrar aunque exista otro corte", async () => {
+  const db = database([otherCut, { ...otherCut, id: "eduardo-cut", responsibleId: "eduardo" }]);
+  const result = await getPosSaleBranchOptions(db, "eduardo", ["canoas"]);
+  assert.deepEqual(result.branches, [{ ...branches[0], openCashCutId: "eduardo-cut", openEventName: null }]);
 });
