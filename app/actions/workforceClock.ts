@@ -12,6 +12,7 @@ import {
 } from "@/lib/workforce/clock/service";
 import type { ClockType } from "@/lib/workforce/clock/effectiveStream";
 import type { LocationInput } from "@/lib/workforce/geofence";
+import { getOpenCashCutBlockingClockOut, openCashCutClockOutMessage } from "@/lib/cash-cuts/clockOutGuard";
 
 const value = (form: FormData, key: string) =>
   String(form.get(key) ?? "").trim();
@@ -44,6 +45,10 @@ export async function workforceClockAction(form: FormData) {
   const current = await actor();
   const back = value(form, "returnTo");
   try {
+    if (value(form, "type") === "CLOCK_OUT") {
+      const openCashCut = await getOpenCashCutBlockingClockOut(current.id);
+      if (openCashCut) throw new Error(openCashCutClockOutMessage(openCashCut));
+    }
     const employment = await resolveOwnActiveEmployment(current);
     const result = await recordClockEvent(current, {
       employmentId: employment.id,
@@ -159,6 +164,10 @@ export async function workforceKioskClockAction(form: FormData) {
         : dashboard.state === "ON_BREAK"
           ? "BREAK_END"
           : "CLOCK_OUT";
+    if (type === "CLOCK_OUT") {
+      const openCashCut = await getOpenCashCutBlockingClockOut(user.id);
+      if (openCashCut) throw new Error(openCashCutClockOutMessage(openCashCut));
+    }
     const result = await recordClockEvent(
       { id: host.id, role: "ADMIN" },
       {

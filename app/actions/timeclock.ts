@@ -22,6 +22,7 @@ import { isPayrollDateLocked, PAYROLL_LOCKED_MESSAGE } from "@/lib/payroll/perio
 import { resolveBranchHourlyRate, summarizeHourlyRates } from "@/lib/payroll/branchRates";
 import { computeHourlyPay } from "@/lib/payroll/legacyRules";
 import { calculatePayrollSupplement, effectiveSupplementPercent } from "@/lib/payroll/contractualSupplement";
+import { getOpenCashCutBlockingClockOut, openCashCutClockOutMessage } from "@/lib/cash-cuts/clockOutGuard";
 
 const FORGOTTEN_SHIFT_THRESHOLD_MS = 24 * 60 * 60 * 1000;
 
@@ -202,6 +203,8 @@ export async function requestClockInWithoutLocationAction(branchId: string, reas
 export async function closeLocationRequestAction(requestId: string) {
   const user = await getCurrentUser();
   if (!user?.active) return { error: "No autorizado" };
+  const openCashCut = await getOpenCashCutBlockingClockOut(user.id);
+  if (openCashCut) return { error: openCashCutClockOutMessage(openCashCut) };
   if (typeof requestId !== "string" || !requestId) return { error: "Solicitud inválida." };
   const request = await prisma.timeClockLocationRequest.findFirst({
     where: { id: requestId, userId: user.id, status: "PENDIENTE", clockOut: null },
@@ -243,6 +246,9 @@ export async function clockOutAction(
   if (entry.clockOut) {
     return { error: "Este turno ya está cerrado" };
   }
+
+  const openCashCut = await getOpenCashCutBlockingClockOut(user.id);
+  if (openCashCut) return { error: openCashCutClockOutMessage(openCashCut) };
 
   const geofenceResult = checkGeofence(entry.branch, coords);
   if (geofenceResult && "error" in geofenceResult) {
@@ -293,6 +299,9 @@ export async function closeForgottenShiftAction(
   if (Date.now() - entry.clockIn.getTime() < FORGOTTEN_SHIFT_THRESHOLD_MS) {
     return { error: "Esta opción solo aplica a sesiones abiertas desde hace más de 24 horas." };
   }
+
+  const openCashCut = await getOpenCashCutBlockingClockOut(user.id);
+  if (openCashCut) return { error: openCashCutClockOutMessage(openCashCut) };
 
   const clockIn = new Date(clockInAdjusted);
   const clockOut = new Date(clockOutAdjusted);
