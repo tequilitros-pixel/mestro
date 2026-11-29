@@ -13,7 +13,7 @@ import VideoPlayer from "./components/VideoPlayer";
 import EventQuote from "./EventQuote";
 import FloatingWhatsApp from "./components/FloatingWhatsApp";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://maestro-destiladora.space";
+const siteUrl = "https://www.destiladoradelnorte.com";
 const whatsappUrl =
   "https://wa.me/525662989202?text=" +
   encodeURIComponent("Hola, quiero cotizar la barra de Tequilitros para mi evento.");
@@ -23,9 +23,7 @@ const instagramUrl = "https://www.instagram.com/tequilitros_eventos/";
 
 const serviceAreas = [
   "Colotlán, Santa María de los Ángeles, Huejúcar, Totatiche, Villa Guerrero, Mezquitic (Norte de Jalisco)",
-  "Tlaltenango, Jerez, Fresnillo, Zacatecas Capital, Tepechitlán, Momax (Zacatecas)",
-  "Calvillo, Aguascalientes y municipios colindantes",
-  "Guadalajara, Zapopan y Zona Metropolitana de Jalisco (sujeto a logística y viáticos)",
+  "Sur de Zacatecas: Tlaltenango, Tepechitlán, Momax y municipios de la región",
 ];
 
 const faqList = [
@@ -55,11 +53,11 @@ const faqList = [
   },
   {
     q: "¿A qué ciudades y estados dan servicio de bartender y barras móviles?",
-    a: "Nuestra base es Colotlán, Jalisco. Atendemos todo el Norte de Jalisco (Santa María, Totatiche, Villa Guerrero, Mezquitic, Huejúcar), todo Zacatecas (Tlaltenango, Jerez, Fresnillo, Zacatecas Capital, Calera), Aguascalientes y Zona Metropolitana de Guadalajara con viáticos transparentes desde $0 a $1,200 MXN.",
+    a: "Nuestra base es Colotlán, Jalisco. Atendemos eventos en el norte de Jalisco y el sur de Zacatecas. Escríbenos con la ubicación y fecha para confirmar disponibilidad y traslado.",
   },
   {
     q: "¿Cómo se calculan y pagan los viáticos fuera de Colotlán?",
-    a: "Nuestra base es Colotlán, Jalisco. Para traslados cercanos (Tlaltenango, Jerez, etc.) el costo típico es de aproximadamente $500 MXN; para Zacatecas Capital o Fresnillo es de $800 MXN; y para Guadalajara $1,200 MXN. Todo se desglosa por escrito en tu cotización antes de pagar.",
+    a: "Nuestra base es Colotlán, Jalisco. El traslado se calcula según la ubicación del evento y se desglosa en tu cotización antes de pagar.",
   },
   {
     q: "¿Cómo es el proceso de pago y reservación?",
@@ -92,19 +90,14 @@ function jsonLd() {
         telephone: "+52 56 6298 9202",
         areaServed: [
           "Colotlán",
-          "Jalisco",
-          "Zacatecas",
-          "Guadalajara",
-          "Zapopan",
-          "Jerez",
+          "Norte de Jalisco",
+          "Sur de Zacatecas",
           "Tlaltenango",
-          "Fresnillo",
-          "Aguascalientes",
         ],
         sameAs: [whatsappUrl, facebookUrl, instagramUrl],
       },
       {
-        "@type": ["LocalBusiness", "Bartender", "CateringService", "EntertainmentBusiness"],
+        "@type": "LocalBusiness",
         "@id": `${siteUrl}/tequilitros#business`,
         name: "Tequilitros Eventos | Bartender para Eventos, Barras Móviles y Mixología",
         alternateName: "Tequilitros Eventos - Barras Móviles y Mixología",
@@ -130,22 +123,6 @@ function jsonLd() {
           latitude: 22.1158,
           longitude: -103.2642,
         },
-        openingHoursSpecification: [
-          {
-            "@type": "OpeningHoursSpecification",
-            dayOfWeek: [
-              "Monday",
-              "Tuesday",
-              "Wednesday",
-              "Thursday",
-              "Friday",
-              "Saturday",
-              "Sunday",
-            ],
-            opens: "08:00",
-            closes: "23:00",
-          },
-        ],
         serviceType: [
           "Bartender para eventos",
           "Barras móviles para eventos",
@@ -647,7 +624,7 @@ export default function TequilitrosPage() {
                 <div className={styles.travelCardNumber}>CRITERIO 01</div>
                 <h3>Viáticos Claros y Fijos</h3>
                 <p>
-                  Desde $0 en Colotlán hasta $500 en Tlaltenango/Jerez o $800 en Zacatecas/Fresnillo. Todo por escrito antes de pagar.
+                  El traslado depende de la ubicación del evento y se detalla por escrito en tu cotización.
                 </p>
               </article>
 
