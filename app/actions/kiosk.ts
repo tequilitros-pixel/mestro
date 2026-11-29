@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { addDaysToDateOnly, parseDateOnly, todayDateOnly } from "@/lib/dateOnly";
 import { distanceMeters, hasGeofence } from "@/lib/geo";
+import { getOpenCashCutBlockingClockOut, openCashCutClockOutMessage } from "@/lib/cash-cuts/clockOutGuard";
 import {
   BRANCH_LOCATION_SELECT,
   checkGeofence,
@@ -258,6 +259,9 @@ export async function kioskClockOutAction(userId: string, pin: string, coords?: 
     include: { branch: { select: BRANCH_LOCATION_SELECT } },
   });
   if (!entry) return { error: `${employee.name} no tiene un turno abierto.` };
+
+  const openCashCut = await getOpenCashCutBlockingClockOut(employee.id);
+  if (openCashCut) return { error: openCashCutClockOutMessage(openCashCut) };
 
   const geofenceResult = checkGeofence(entry.branch, coords);
   if (geofenceResult && "error" in geofenceResult) {

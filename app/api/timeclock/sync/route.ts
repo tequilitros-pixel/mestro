@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { BRANCH_LOCATION_SELECT, matchTodaysScheduledShift } from "@/lib/timeclockShared";
 import type { OfflineOperation } from "@/lib/offline/types";
 import { evaluateGeofence, geofenceDecision, geofenceMessage, type LocationInput } from "@/lib/workforce/geofence";
+import { getOpenCashCutBlockingClockOut, openCashCutClockOutMessage } from "@/lib/cash-cuts/clockOutGuard";
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
@@ -50,6 +51,8 @@ export async function POST(request: Request) {
   const entry = await prisma.timeClockEntry.findUnique({ where: { id: entryId }, include: { branch: { select: BRANCH_LOCATION_SELECT } } });
   if (!entry || entry.userId !== user.id) return response("Turno no encontrado", 404);
   if (entry.clockOut) return NextResponse.json({ success: true, duplicate: true });
+  const openCashCut = await getOpenCashCutBlockingClockOut(user.id);
+  if (openCashCut) return response(openCashCutClockOutMessage(openCashCut), 409);
   const adjustedClockIn = clockIn ?? entry.clockIn;
   if (clockOut <= adjustedClockIn) return response("La salida debe ser posterior a la entrada", 400);
   const forgottenSession = payload.forgottenSession === true;

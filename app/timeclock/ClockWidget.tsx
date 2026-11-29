@@ -365,6 +365,11 @@ export default function ClockWidget() {
 
     setError(null);
 
+    if (!navigator.onLine) {
+      setError("Necesitas conexión para registrar tu salida y comprobar que no tengas un corte abierto.");
+      return;
+    }
+
     let adjustedClockIn: Date;
     let adjustedClockOut: Date;
     try {
