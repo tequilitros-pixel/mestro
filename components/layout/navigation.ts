@@ -758,6 +758,7 @@ export function isSubmenuItemVisible(
 
   if (isAlwaysAvailablePath(item.href)) return true;
   if (isAdminOnlyPath(item.href)) return false;
+  if (role === "GERENTE" && (item.href === "/administration/inventory/sucursales" || item.href === "/administration/inventory/sucursales/stock")) return false;
   if (role === "GERENTE" && isInventoryManagerReadPath(item.href)) return true;
 
   const permissionHref = item.permissionKey ?? item.href;

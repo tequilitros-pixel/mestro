@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { computeStockMatrix } from "../../lib/stock";
-import { getAccessibleBranchIds, getCurrentUser } from "@/lib/auth";
+import { getAccessibleBranchIds, getCurrentUser, requireModuleAccess } from "@/lib/auth";
 import { resolveStockBranchSelection } from "@/lib/inventory/stockSelection";
 import BranchStockMinimumsClient, { type BranchStockMinimumRow } from "./BranchStockMinimumsClient";
 
@@ -21,6 +21,7 @@ export default async function BranchStockPage({
 }: {
   searchParams?: Promise<StockSearchParams>;
 }) {
+  await requireModuleAccess("/administration/inventory/sucursales/stock");
   const params = (await searchParams) ?? {};
   const allowedBranchIds = await getAccessibleBranchIds();
   const branches = await prisma.branch.findMany({

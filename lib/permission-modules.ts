@@ -183,6 +183,8 @@ export function canAccessModule(
 ): boolean {
   if (role === "ADMIN") return true;
 
+  if (role === "GERENTE" && (moduleKey === "/administration/inventory/sucursales" || moduleKey === "/administration/inventory/sucursales/stock")) return false;
+
   if (moduleKey === INVENTORY_COUNT_PERMISSION) {
     return isInventoryCountCaptureRole(role) || (role === "ENCARGADO" && moduleKeys.includes(moduleKey));
   }
@@ -251,8 +253,6 @@ export function isInventoryManagerReadPath(pathname: string): boolean {
     pathname === "/administration/inventory" ||
     pathname === "/administration/inventory/products" ||
     pathname.startsWith("/administration/inventory/products/") ||
-    pathname === "/administration/inventory/sucursales" ||
-    pathname === "/administration/inventory/sucursales/stock" ||
     pathname === "/administration/inventory/sucursales/legacy-report"
   );
 }

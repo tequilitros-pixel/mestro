@@ -179,6 +179,14 @@ test("Gerente ve las superficies de inventario de solo lectura", () => {
   assert.equal(isSubmenuItemVisible("GERENTE", [], events), false);
 });
 
+test("gerente no ve resumen ni stock aunque tenga permisos asignados", () => {
+  for (const path of ["/administration/inventory/sucursales", "/administration/inventory/sucursales/stock"]) {
+    const item = allLeaves.find((leaf) => leaf.href === path)!;
+    assert.equal(isSubmenuItemVisible("GERENTE", [path], item), false);
+    assert.equal(isSubmenuItemVisible("ADMIN", [], item), true);
+  }
+});
+
 test("Materia prima cuenta con permiso independiente", () => {
   assert.equal(getModuleKeyForPath("/liquors/raw-materials"), "/liquors/raw-materials");
   assert.equal(
