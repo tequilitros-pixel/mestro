@@ -183,6 +183,16 @@ export function canAccessModule(
 ): boolean {
   if (role === "ADMIN") return true;
 
+  // La caja operativa del encargado es un solo flujo: abrir, capturar y cerrar.
+  // Los permisos Inicio/Cortes son equivalentes solo para ese rol; el alcance
+  // de caja sigue limitando sus escrituras a su propio corte abierto y sucursales.
+  if (
+    role === "ENCARGADO" &&
+    (moduleKey === "/cash-cuts" || moduleKey === "/cash-cuts/daily")
+  ) {
+    return moduleKeys.includes("/cash-cuts") || moduleKeys.includes("/cash-cuts/daily");
+  }
+
   if (role === "GERENTE" && (moduleKey === "/administration/inventory/sucursales" || moduleKey === "/administration/inventory/sucursales/stock")) return false;
 
   if (moduleKey === INVENTORY_COUNT_PERMISSION) {
