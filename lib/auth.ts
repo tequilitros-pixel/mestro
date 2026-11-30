@@ -105,6 +105,21 @@ export async function requireModuleAccess(moduleKey: string) {
 
   if (isAdminOnlyPath(moduleKey)) redirect("/profile");
 
+  // Use the same operational cash permission for pages and APIs.
+  if (
+    user.role === "ENCARGADO" &&
+    (moduleKey === "/cash-cuts" || moduleKey === "/cash-cuts/daily")
+  ) {
+    const permissions = await prisma.modulePermission.findMany({
+      where: { userId: user.id },
+      select: { moduleKey: true },
+    });
+    if (!canAccessModule(user.role, permissions.map((p) => p.moduleKey), moduleKey)) {
+      redirect("/profile");
+    }
+    return user;
+  }
+
   if (user.role === "OPERATOR") {
     const storedPermissions = await prisma.modulePermission.findMany({
       where: { userId: user.id },
