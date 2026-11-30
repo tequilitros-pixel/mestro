@@ -13,13 +13,22 @@ test("ADMIN tiene alcance global y el gerente respeta UserBranch", () => {
 
 test("las lecturas permitidas no habilitan formularios nuevos", () => {
   assert.equal(isInventoryManagerReadPath("/administration/inventory/products"), true);
-  assert.equal(isInventoryManagerReadPath("/administration/inventory/sucursales/stock"), true);
+  assert.equal(isInventoryManagerReadPath("/administration/inventory/sucursales/stock"), false);
+  assert.equal(isInventoryManagerReadPath("/administration/inventory/sucursales"), false);
   assert.equal(isInventoryManagerReadPath("/administration/inventory/branch-counts/known-id"), false);
   assert.equal(isInventoryManagerReadPath("/administration/inventory/branch-counts/new"), false);
   assert.equal(isInventoryManagerReadPath("/administration/inventory/branch-entries"), false);
   assert.equal(isInventoryCountCaptureRole("GERENTE"), true);
   assert.equal(isInventoryCountCaptureRole("OPERATOR"), true);
   assert.equal(isInventoryCountCaptureRole("CONSULTA"), false);
+});
+
+test("gerentes no pueden consultar resumen ni stock aun con permiso asignado", () => {
+  for (const key of ["/administration/inventory/sucursales", "/administration/inventory/sucursales/stock"]) {
+    assert.equal(canAccessModule("GERENTE", [key], key), false);
+    assert.equal(canAccessModule("ADMIN", [], key), true);
+    assert.equal(canAccessModule("ENCARGADO", [key], key), true);
+  }
 });
 
 test("el encargado requiere permiso explícito de conteo semanal", () => {

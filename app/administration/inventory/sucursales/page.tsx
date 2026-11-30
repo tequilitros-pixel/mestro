@@ -20,7 +20,7 @@ import {
   PackageIcon,
 } from "@/components/ui/icons";
 import PageTabs from "@/components/ui/PageTabs";
-import { getAccessibleBranchIds, getCurrentUser } from "@/lib/auth";
+import { getAccessibleBranchIds, getCurrentUser, requireModuleAccess } from "@/lib/auth";
 import { canAccessModule, isInventoryCountCaptureRole } from "@/lib/permission-modules";
 import {
   formatBusinessDate,
@@ -73,6 +73,7 @@ const quickActions = [
 ];
 
 export default async function SucursalesInventoryPage() {
+  await requireModuleAccess("/administration/inventory/sucursales");
   const user = await getCurrentUser();
   const allowedBranchIds = await getAccessibleBranchIds();
   const permissionRows = user?.role === "ADMIN" ? [] : await prisma.modulePermission.findMany({
