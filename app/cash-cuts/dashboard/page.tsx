@@ -30,8 +30,8 @@ interface RecentCut {
 interface DashboardData {
   period: { from: string; to: string };
   totalSales: number;
-  totalDifference: number;
-  cortesConDiferencia: number;
+  totalDifference: number | null;
+  cortesConDiferencia: number | null;
   totalSafeBalance: number;
   salesByBranch: BranchSales[];
   safeBalances: SafeBalance[];
@@ -108,8 +108,8 @@ export default function DashboardPage() {
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <MetricCard label="Ventas totales" value={formatCurrency(data.totalSales)} />
-            <MetricCard label="Diferencia acumulada" value={formatCurrency(data.totalDifference)} tone={data.totalDifference < 0 ? "danger" : "success"} />
-            <MetricCard label="Cortes con diferencia" value={data.cortesConDiferencia} />
+            {data.totalDifference !== null && <MetricCard label="Diferencia acumulada" value={formatCurrency(data.totalDifference)} tone={data.totalDifference < 0 ? "danger" : "success"} />}
+            {data.cortesConDiferencia !== null && <MetricCard label="Cortes con diferencia" value={data.cortesConDiferencia} />}
             <MetricCard label="Saldo en caja fuerte" value={formatCurrency(data.totalSafeBalance)} />
           </div>
 

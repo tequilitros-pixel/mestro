@@ -5,6 +5,8 @@ import { addDaysToDateOnly, parseDateOnly, todayDateOnly } from "@/lib/dateOnly"
 import { getCashCutScope, withCashCutReadScope } from "@/lib/cash-cuts/access";
 import { getBranchSafeSummary } from "@/lib/cash-cuts/safeEnvelopes";
 
+import { canReviewCashCount } from "@/lib/cash-cuts/blindCount";
+
 export async function GET(req: NextRequest) {
   const user = await getCurrentUserWithAnyModuleAccess(["/cash-cuts/dashboard"]);
   if (!user) {
@@ -32,8 +34,8 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({
         period: { from: null, to: null },
         totalSales: 0,
-        totalDifference: 0,
-        cortesConDiferencia: 0,
+        totalDifference: null,
+        cortesConDiferencia: null,
         totalSafeBalance: 0,
         salesByBranch: [],
         safeBalances: [],
@@ -63,10 +65,10 @@ export async function GET(req: NextRequest) {
   });
 
   const totalSales = cuts.reduce((sum, c) => sum + (c.totalSales ?? 0), 0);
-  const totalDifference = cuts.reduce((sum, c) => sum + (c.difference ?? 0), 0);
-  const cortesConDiferencia = cuts.filter(
-    (c) => Math.abs(c.difference ?? 0) > 10
-  ).length;
+  const visibleCounts = cuts.filter((cut) => canReviewCashCount(scope, cut));
+  const showComparisons = scope.user.role === "ADMIN" || visibleCounts.length > 0;
+  const totalDifference = showComparisons ? visibleCounts.reduce((sum, c) => sum + (c.difference ?? 0), 0) : null;
+  const cortesConDiferencia = showComparisons ? visibleCounts.filter((c) => Math.abs(c.difference ?? 0) > 10).length : null;
 
   const byBranchMap = new Map<
     string,
@@ -82,7 +84,7 @@ export async function GET(req: NextRequest) {
       count: 0,
     };
     entry.totalSales += cut.totalSales ?? 0;
-    entry.totalDifference += cut.difference ?? 0;
+    if (canReviewCashCount(scope, cut)) entry.totalDifference += cut.difference ?? 0;
     entry.count += 1;
     byBranchMap.set(key, entry);
   }
@@ -114,7 +116,7 @@ export async function GET(req: NextRequest) {
     branch: c.branch.name,
     date: c.date,
     totalSales: c.totalSales,
-    difference: c.difference,
+    difference: canReviewCashCount(scope, c) ? c.difference : null,
   }));
 
   return NextResponse.json({

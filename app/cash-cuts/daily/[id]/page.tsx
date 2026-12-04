@@ -9,17 +9,29 @@ import type { CashDenominationCount } from "@/lib/cash-cuts/denominations";
 import {
   ReceiptIcon,
   CheckIcon,
-  AlertIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
 } from "@/components/ui/icons";
- import { useEffect, useState, useCallback, startTransition } from "react";
+import { useEffect, useState, useCallback, startTransition } from "react";
 import { enqueueOperation } from "@/lib/offline/queue";
 import { formatBusinessDateTime } from "@/lib/dateTime";
+import { blindCashCount } from "@/lib/cash-cuts/blindCount";
 import { envelopeNumberForClose } from "@/lib/cash-cuts/envelopeNumber";
 
 function localCutKey(id: string) { return `maestro:cash-cut:${id}`; }
-function saveLocalCut(cut: CashCut) { localStorage.setItem(localCutKey(cut.id), JSON.stringify(cut)); }
+function saveLocalCut(cut: CashCut) {
+  try { localStorage.setItem(localCutKey(cut.id), JSON.stringify(blindCashCount(cut))); }
+  catch { /* Sin espacio local, el corte confirmado sigue en el servidor. */ }
+}
+function readLocalCut(id: string): CashCut | null {
+  try {
+    const value = localStorage.getItem(localCutKey(id));
+    if (!value) return null;
+    const cut = blindCashCount(JSON.parse(value) as CashCut);
+    saveLocalCut(cut); // Limpia copias guardadas por versiones anteriores.
+    return cut;
+  } catch { return null; }
+}
 
 type Step = "ventas" | "salidas" | "entradas" | "evidencias" | "cierre";
 type CashCutStatus = "ABIERTO" | "CERRADO" | "AUDITADO";
@@ -82,6 +94,7 @@ interface CashCut {
   inflows: Inflow[];
   evidences: Evidence[];
   cashCounted: number | null;
+  canReviewCashCount?: boolean;
   cashExpected: number | null;
   difference: number | null;
   envelopeAmount: number | null;
@@ -130,11 +143,10 @@ interface CashCut {
 }
 
 interface CloseResult {
+  pendingSync?: boolean;
   assignmentWarning?: string;
-  confirmation?: {
+  confirmation: {
     cashCounted: number;
-    cashExpected: number;
-    difference: number;
     envelopeAmount: number;
     nextFund: number;
     envelopeNumber: string | null;
@@ -514,18 +526,27 @@ export default function CashCutDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [cashCut, setCashCut] = useState<CashCut | null>(null);
   const [step, setStep] = useState<Step>("ventas");
+  useEffect(() => {
+    const openCloseFromLink = () => {
+      if (window.location.hash === "#cerrar") startTransition(() => setStep("cierre"));
+    };
+    openCloseFromLink();
+    window.addEventListener("hashchange", openCloseFromLink);
+    return () => window.removeEventListener("hashchange", openCloseFromLink);
+  }, []);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [closeResult, setCloseResult] = useState<CloseResult | null>(null);
 
 const load = useCallback(async () => {
   try {
-    const res = await fetch(`/api/cash-cuts/${id}`);
+    const res = await fetch(`/api/cash-cuts/${id}`, { cache: "no-store" });
 
     if (!res.ok) {
       const errData = await res.json().catch(() => null);
-      const cached = localStorage.getItem(localCutKey(id));
+      const cached = res.status >= 500 ? readLocalCut(id) : null;
       startTransition(() => {
-        setCashCut(cached ? JSON.parse(cached) as CashCut : null);
+        setCashCut(cached);
         setLoadError(cached ? null : (errData?.error ?? `No se pudo cargar el corte (código ${res.status}).`));
         setLoading(false);
       });
@@ -540,9 +561,9 @@ const load = useCallback(async () => {
       setLoading(false);
     });
   } catch {
-    const cached = localStorage.getItem(localCutKey(id));
+    const cached = readLocalCut(id);
     startTransition(() => {
-      setCashCut(cached ? JSON.parse(cached) as CashCut : null);
+      setCashCut(cached);
       setLoadError(cached ? null : "No se pudo conectar con el servidor.");
       setLoading(false);
     });
@@ -559,8 +580,34 @@ const load = useCallback(async () => {
 
   const isClosed = cashCut.status !== "ABIERTO";
 
+  if (closeResult) return <main className="mx-auto max-w-2xl p-6"><BlindCloseConfirmation {...closeResult} /></main>;
+
   if (isClosed) {
-    return <div className="mx-auto max-w-3xl p-6"><ClosedCutSummary cashCut={cashCut} /></div>;
+    return <div className="mx-auto max-w-3xl p-6">{
+      cashCut.canReviewCashCount === true
+        ? <ClosedCutSummary cashCut={cashCut} />
+        : <BlindCloseConfirmation confirmation={{
+          cashCounted: cashCut.cashCounted ?? 0,
+          envelopeAmount: cashCut.envelopeAmount ?? 0,
+          nextFund: cashCut.nextFund ?? 0,
+          envelopeNumber: cashCut.envelopeNumber,
+        }} pendingSync={cashCut.closedAt === null} />
+    }</div>;
+  }
+
+  if (step === "cierre") {
+    return (
+      <main className="mx-auto max-w-2xl p-6">
+        <header className="mb-4">
+          <button type="button" className="mb-2 text-sm font-semibold text-primary" onClick={() => setStep("ventas")}>
+            Volver al corte
+          </button>
+          <h1 className="text-2xl font-bold text-on-surface">Cerrar caja</h1>
+          <p className="text-sm text-on-surface-variant">{cashCut.branch.name} · {cashCut.code}</p>
+        </header>
+        <CierreStep cashCutId={id} cashCut={cashCut} onClosed={setCloseResult} />
+      </main>
+    );
   }
 
   return (
@@ -591,7 +638,7 @@ const load = useCallback(async () => {
         )}
       </div>
 
-      <OpenCashSummary cashCut={cashCut} />
+      {cashCut.canReviewCashCount === true && <OpenCashSummary cashCut={cashCut} />}
       <CutTransactionsPanel cashCutId={cashCut.id} initialSales={cashCut.posSales ?? []} isOpen />
 
       <Stepper current={step} cashCut={cashCut} onSelect={setStep} />
@@ -608,10 +655,6 @@ const load = useCallback(async () => {
       {step === "evidencias" && (
         <EvidenciasStep cashCutId={id} cashCut={cashCut} onSaved={load} disabled={isClosed} />
       )}
-      {step === "cierre" && (
-        <CierreStep cashCutId={id} cashCut={cashCut} onSaved={load} disabled={isClosed} />
-      )}
-
       <StepFooterNav current={step} onSelect={setStep} />
     </div>
   );
@@ -1075,26 +1118,15 @@ function EvidenciasStep({ cashCutId, cashCut, onSaved, disabled }: StepProps) {
   );
 }
 
-function CierreStep({ cashCutId, cashCut, onSaved }: StepProps) {
+function CierreStep({ cashCutId, cashCut, onClosed }: Pick<StepProps, "cashCutId" | "cashCut"> & {
+  onClosed: (result: CloseResult) => void;
+}) {
   const [cashCounted, setCashCounted] = useState<number | null>(null);
   const [cashCountedBreakdown, setCashCountedBreakdown] = useState<CashDenominationCount[]>([]);
   const [envelopeAmount, setEnvelopeAmount] = useState("");
   const [envelopePreview, setEnvelopePreview] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [result, setResult] = useState<CloseResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const totalVentas = cashCut.salesByMethod.reduce(
-    (sum, s) => sum + s.amount,
-    0
-  );
-  // También debe poder cerrarse una caja sin ventas (por ejemplo, un turno
-  // abierto por error o un día sin operación). El conteo físico sigue siendo obligatorio.
-  const canClose = true;
-  const cashSales = cashCut.salesByMethod.find((sale) => sale.method === "EFECTIVO")?.amount ?? 0;
-  const expectedCash = cashCut.startingFund + cashSales +
-    cashCut.inflows.reduce((sum, inflow) => sum + inflow.amount, 0) -
-    cashCut.outflows.reduce((sum, outflow) => sum + outflow.amount, 0);
 
   async function handleClose() {
     setError(null);
@@ -1124,21 +1156,18 @@ function CierreStep({ cashCutId, cashCut, onSaved }: StepProps) {
       const createdAt = new Date().toISOString();
       const offlineEnvelopeNumber = envelope > 0 ? envelopeNumberForClose(createdAt) : null;
       await enqueueOperation({ id: crypto.randomUUID(), kind: "cash-cut.close", createdAt, payload: closePayload });
-      saveLocalCut({ ...cashCut, status: "CERRADO", cashCounted, cashExpected: expectedCash, difference: cashCounted - expectedCash, envelopeAmount: envelope, envelopeNumber: offlineEnvelopeNumber, nextFund: cashCounted - envelope });
-      localStorage.removeItem(`maestro:open-cash-cut:${cashCut.branch.id}`);
-      setResult({
-        assignmentWarning: "Cierre guardado en el dispositivo y pendiente de sincronización.",
+      saveLocalCut({ ...cashCut, status: "CERRADO", closedAt: null, cashCounted, envelopeAmount: envelope, envelopeNumber: offlineEnvelopeNumber, nextFund: cashCounted - envelope });
+      try { localStorage.removeItem(`maestro:open-cash-cut:${cashCut.branch.id}`); } catch { /* El cierre ya quedó en cola. */ }
+      onClosed({
+        pendingSync: true,
         confirmation: {
           cashCounted,
-          cashExpected: expectedCash,
-          difference: cashCounted - expectedCash,
           envelopeAmount: envelope,
           nextFund: cashCounted - envelope,
           envelopeNumber: offlineEnvelopeNumber,
         },
       });
       setSaving(false);
-      onSaved();
       return;
     }
 
@@ -1166,12 +1195,10 @@ function CierreStep({ cashCutId, cashCut, onSaved }: StepProps) {
 
     const updatedCut = { ...cashCut, ...data.cashCut };
     saveLocalCut(updatedCut);
-    setResult({
+    onClosed({
       assignmentWarning: data.assignmentWarning,
       confirmation: {
         cashCounted: data.cashCut.cashCounted,
-        cashExpected: data.cashCut.cashExpected,
-        difference: data.cashCut.difference,
         envelopeAmount: data.cashCut.envelopeAmount ?? 0,
         nextFund: data.cashCut.nextFund ?? 0,
         envelopeNumber: data.cashCut.envelopeNumber ?? null,
@@ -1179,134 +1206,11 @@ function CierreStep({ cashCutId, cashCut, onSaved }: StepProps) {
     });
   }
 
-  if (result?.confirmation) {
-    const confirmation = result.confirmation;
-    return (
-      <div className="space-y-4">
-        <Card highlight className="text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-tertiary-fixed-dim/15 text-tertiary-fixed-dim">
-            <CheckIcon className="h-6 w-6" />
-          </div>
-          <h2 className="text-2xl font-bold text-on-surface">Caja cerrada correctamente</h2>
-          <p className="mt-2 text-sm text-on-surface-variant">Revisa el resumen final del cierre.</p>
-        </Card>
-
-        <div className="grid grid-cols-2 gap-3">
-          <Card><CardLabel>Efectivo contado</CardLabel><CardValue>${confirmation.cashCounted.toFixed(2)}</CardValue></Card>
-          <Card><CardLabel>Efectivo esperado</CardLabel><CardValue>${confirmation.cashExpected.toFixed(2)}</CardValue></Card>
-          <Card><CardLabel>Dinero al sobre</CardLabel><CardValue>${confirmation.envelopeAmount.toFixed(2)}</CardValue></Card>
-          <Card><CardLabel>Fondo en caja</CardLabel><CardValue>${confirmation.nextFund.toFixed(2)}</CardValue></Card>
-        </div>
-
-        <Card>
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <CardLabel>Diferencia del corte</CardLabel>
-              <CardValue>${confirmation.difference.toFixed(2)}</CardValue>
-            </div>
-            {confirmation.envelopeNumber && (
-              <div className="text-right">
-                <CardLabel>Número de sobre</CardLabel>
-                <p className="font-bold text-on-surface">{confirmation.envelopeNumber}</p>
-              </div>
-            )}
-          </div>
-        </Card>
-
-        {result.assignmentWarning && <p className="text-sm text-secondary">{result.assignmentWarning}</p>}
-
-        <Link
-          href="/cash-cuts"
-          className="inline-flex w-full items-center justify-center rounded-full bg-primary px-5 py-3 text-base font-semibold text-on-primary transition duration-150 hover:opacity-90 active:scale-[0.97]"
-        >
-          Volver a Cortes
-        </Link>
-      </div>
-    );
-  }
-
-  if (cashCut.status !== "ABIERTO") {
-    const aperturaBreakdown = cashCut.denominations.filter(
-      (d) => d.context === "APERTURA"
-    );
-    const cierreBreakdown = cashCut.denominations.filter(
-      (d) => d.context === "CIERRE"
-    );
-    const siguienteTurnoBreakdown = cashCut.denominations.filter(
-      (d) => d.context === "SIGUIENTE_TURNO"
-    );
-
-    return (
-      <div className="space-y-3">
-        <Card highlight>
-          <CardLabel>Diferencia</CardLabel>
-          <CardValue>${cashCut.difference?.toFixed(2)}</CardValue>
-        </Card>
-        <Card>
-          <CardLabel>Efectivo esperado</CardLabel>
-          <CardValue>${cashCut.cashExpected?.toFixed(2)}</CardValue>
-        </Card>
-        <Card>
-          <CardLabel>Efectivo contado</CardLabel>
-          <CardValue>${cashCut.cashCounted?.toFixed(2)}</CardValue>
-        </Card>
-
-        {aperturaBreakdown.length > 0 && (
-          <DenominationBreakdownView
-            title="Desglose del fondo de apertura"
-            rows={aperturaBreakdown}
-          />
-        )}
-        {cierreBreakdown.length > 0 && (
-          <DenominationBreakdownView
-            title="Desglose registrado al cerrar"
-            rows={cierreBreakdown}
-          />
-        )}
-        {siguienteTurnoBreakdown.length > 0 && (
-          <DenominationBreakdownView
-            title="Desglose del fondo para el siguiente turno"
-            rows={siguienteTurnoBreakdown}
-          />
-        )}
-
-        <p className="text-on-surface-variant text-sm">Este corte ya está cerrado.</p>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-3">
-      <Card>
-        <p className="mb-3 text-sm font-semibold text-on-surface-variant">
-          Resumen antes de cerrar
-        </p>
-        <div className="space-y-1.5">
-          <ChecklistRow
-            ok={totalVentas > 0}
-            label={`Ventas capturadas: $${totalVentas.toFixed(2)}${totalVentas === 0 ? " (sin ventas)" : ""}`}
-          />
-          <ChecklistRow
-            ok={cashCut.outflows.length > 0}
-            label={`${cashCut.outflows.length} salida(s) registrada(s)`}
-          />
-          <ChecklistRow
-            ok={cashCut.inflows.length > 0}
-            label={`${cashCut.inflows.length} entrada(s) registrada(s)`}
-          />
-          <ChecklistRow
-            ok={cashCut.evidences.length > 0}
-            label={`${cashCut.evidences.length} evidencia(s) subida(s)`}
-          />
-        </div>
-      </Card>
-
       {error && <p className="text-error text-sm">{error}</p>}
-      {result?.assignmentWarning && (
-        <p className="text-secondary text-sm">{result.assignmentWarning}</p>
-      )}
 
-      {canClose && cashCounted === null && (
+      {cashCounted === null && (
         <DenominationWizard
           title="Contar efectivo de cierre"
           description="Cuenta todo el dinero físico que hay en la caja, una denominación a la vez."
@@ -1319,7 +1223,7 @@ function CierreStep({ cashCutId, cashCut, onSaved }: StepProps) {
         />
       )}
 
-      {canClose && cashCounted !== null && (
+      {cashCounted !== null && (
         <div className="space-y-3">
           <Card highlight>
             <CardLabel>Efectivo contado</CardLabel>
@@ -1365,35 +1269,26 @@ function CierreStep({ cashCutId, cashCut, onSaved }: StepProps) {
   );
 }
 
-function ChecklistRow({
-  ok,
-  label,
-  required = false,
-}: {
-  ok: boolean;
-  label: string;
-  required?: boolean;
-}) {
+function BlindCloseConfirmation({ confirmation, assignmentWarning, pendingSync }: CloseResult) {
   return (
-    <div className="flex items-center gap-2 text-sm">
-      {ok ? (
-        <CheckIcon className="h-4 w-4 shrink-0 text-tertiary-fixed-dim" />
-      ) : required ? (
-        <AlertIcon className="h-4 w-4 shrink-0 text-secondary" />
-      ) : (
-        <span className="h-4 w-4 shrink-0 rounded-full border border-outline-variant" />
-      )}
-      <span
-        className={
-          ok
-            ? "text-on-surface"
-            : required
-              ? "text-secondary"
-              : "text-on-surface-variant"
-        }
-      >
-        {label}
-      </span>
+    <div className="space-y-4">
+      <Card highlight className="text-center">
+        <CheckIcon className="mx-auto mb-2 h-6 w-6 text-tertiary-fixed-dim" />
+        <h2 className="text-2xl font-bold text-on-surface">
+          {pendingSync ? "Cierre guardado sin conexión" : "Caja cerrada correctamente"}
+        </h2>
+        {pendingSync && <p className="mt-2 text-sm text-on-surface-variant">Pendiente de sincronizar.</p>}
+      </Card>
+      <div className="grid grid-cols-2 gap-3">
+        <Card><CardLabel>Efectivo contado</CardLabel><CardValue>{formatMoney(confirmation.cashCounted)}</CardValue></Card>
+        <Card><CardLabel>Dinero al sobre</CardLabel><CardValue>{formatMoney(confirmation.envelopeAmount)}</CardValue></Card>
+        <Card><CardLabel>Fondo en caja</CardLabel><CardValue>{formatMoney(confirmation.nextFund)}</CardValue></Card>
+        {confirmation.envelopeNumber && <Card><CardLabel>Número de sobre</CardLabel><CardValue>{confirmation.envelopeNumber}</CardValue></Card>}
+      </div>
+      {assignmentWarning && <p className="text-sm text-secondary">{assignmentWarning}</p>}
+      <Link href="/cash-cuts" className="inline-flex w-full items-center justify-center rounded-full bg-primary px-5 py-3 font-semibold text-on-primary">
+        Volver a Cortes
+      </Link>
     </div>
   );
 }
