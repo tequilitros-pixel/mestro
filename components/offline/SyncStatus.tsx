@@ -5,6 +5,7 @@ import { flagInterruptedOperationForReview, listOperations, retryQueuedOperation
 import { useState } from "react";
 import { formatBusinessDateTime } from "@/lib/dateTime";
 import { formatSyncStatusLabel } from "@/lib/offline/status";
+import { describeFailedOperation, localSyncReference } from "@/lib/offline/review";
 
 export default function SyncStatus() {
   const { snapshot, syncNow } = useOfflineSync();
@@ -27,12 +28,14 @@ export default function SyncStatus() {
       if (snapshot.failed > 0) {
         const failed = (await listOperations()).find((operation) => operation.status === "failed");
         if (!failed) return;
-        if (failed.lastError?.includes("POS_IDENTITY_REVIEW_REQUIRED")) {
-          window.alert("Hay dos identificadores para la misma venta. Solicita conciliación administrativa; no se puede reintentar automáticamente.");
+        const detail = describeFailedOperation(failed);
+        if (failed.kind === "pos.sale.create") {
+          const created = Number.isFinite(Date.parse(failed.createdAt)) ? ` · ${formatBusinessDateTime(failed.createdAt)}` : "";
+          window.alert(`${localSyncReference(failed.id)}${created}\n\nMotivo: ${detail}\n\nNo se reenvió el cobro. Consulta Transacciones para compararlo con las ventas del servidor.`);
           return;
         }
         if (!window.confirm(
-          "Antes de reintentar, revisa si este cobro ya aparece registrado en el servidor. El reintento usará el mismo identificador, sin cambiar el monto. ¿Confirmas que revisaste y quieres reintentar la operación pendiente?",
+          `Operación pendiente (${localSyncReference(failed.id)}).\n\nMotivo: ${detail}\n\n¿Quieres volver a sincronizarla?`,
         )) return;
         if (await retryQueuedOperation(failed.id)) await syncNow();
         return;
