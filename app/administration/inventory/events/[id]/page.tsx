@@ -14,6 +14,7 @@ import EventSummary from "./EventSummary";
 import { ListChecksIcon } from "@/components/ui/icons";
 import { formatBusinessDate, formatBusinessDateTime } from "@/lib/dateTime";
 import { basePerUnit, buildEventConsumption, reconcileEventReturn, type EventConsumptionItem } from "@/lib/inventory/eventAnalytics";
+import { getPiecePresentationSize } from "@/lib/inventory/units";
 import { generateOperationId } from "@/lib/pos2/operationId";
 
 function eventBaseUnit(contentUnit: string | null, fallback: string) {
@@ -67,7 +68,7 @@ export default async function EventDetailPage({
     prisma.inventoryProduct.findMany({
     where: { isActive: true, archivedAt: null },
     orderBy: { name: "asc" },
-    select: { id: true, name: true, unit: true, itemType: true, trackStock: true, handlingUnit: true, contentUnit: true, contentPerUnit: true },
+    select: { id: true, name: true, unit: true, itemType: true, inventoryBaseUnit: true, normalizedContentPerUnit: true, trackStock: true, handlingUnit: true, contentUnit: true, contentPerUnit: true },
     }),
     getAccessibleBranchIds(),
     prisma.eventSaleConsumption.findMany({ where: { eventId: id, reversedAt: null }, select: { productId: true, quantity: true, unit: true, product: { select: { name: true } } } }),
@@ -133,7 +134,7 @@ export default async function EventDetailPage({
     <section className="space-y-3 rounded-2xl border border-outline-variant bg-surface-container p-5">
       <h2 className="text-xl font-bold text-on-surface">Conciliación de inventario del evento</h2>
       <p className="text-sm text-on-surface-variant">
-        {event.checkoutConfirmedAt ? "Carga confirmada y adicionales vigentes." : "Carga planeada pendiente de confirmar."} El teórico descuenta las recetas cobradas.
+        {event.checkoutConfirmedAt ? "Carga confirmada y adicionales vigentes." : "Carga planeada pendiente de confirmar y entradas directas registradas."} El teórico descuenta las recetas cobradas.
         {event.returnConfirmedAt && " El regreso físico incluye envases cerrados y remanentes abiertos. El descuadre compara el regreso físico con el esperado."}
       </p>
       <div className="max-h-96 overflow-auto rounded-xl border border-outline-variant">
@@ -326,15 +327,6 @@ export default async function EventDetailPage({
         </div>
       )}
 
-      {event.checkoutConfirmedAt && !event.returnConfirmedAt && (
-        <AdditionalSupplyForm
-          eventId={event.id}
-          operationId={generateOperationId()}
-          products={consumableProducts.filter((product) => product.trackStock)}
-          branches={sourceBranches}
-        />
-      )}
-
       <div className="grid gap-4 md:grid-cols-2">
         <AddCustomItemForm
           eventId={event.id}
@@ -465,6 +457,19 @@ export default async function EventDetailPage({
 
         <EventDetailTabs
           resumen={<div className="space-y-6">{stockPanel}<EventSummary rows={consumption} saleAmount={saleAmount} complete={Boolean(event.returnConfirmedAt)} pendingReturns={pendingReturns} /></div>}
+          entrada={!event.returnConfirmedAt && !["COMPLETED", "CANCELLED"].includes(event.status) && (
+            <AdditionalSupplyForm
+              key={event.id}
+              eventId={event.id}
+              eventName={event.clientName}
+              products={products.filter((p) => p.trackStock).map((p) => ({
+                id: p.id, name: p.name,
+                unit: getPiecePresentationSize(p) || (p.handlingUnit === "PAQUETE" && p.contentUnit === "PIEZAS" && p.contentPerUnit)
+                  ? `${p.handlingUnit?.toLowerCase()} de ${p.contentPerUnit} piezas` : p.unit,
+              }))}
+              branches={event.checkoutConfirmedAt ? sourceBranches : []}
+            />
+          )}
           datos={datosTab}
           salida={salidaTab}
           regreso={regresoTab}
