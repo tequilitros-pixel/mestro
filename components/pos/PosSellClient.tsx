@@ -16,7 +16,7 @@ import {
   ChartLineIcon,
   ClockIcon,
 } from "@/components/ui/icons";
-import { getProductVisual } from "@/lib/pos/productVisual";
+import { getCashierProductVisual } from "@/lib/pos/cashierProductVisual";
 import { useToast } from "@/components/ui/Toast";
 import { enqueueOperation } from "@/lib/offline/queue";
 import {
@@ -432,14 +432,14 @@ export default function PosSellClient({
 
   return (
     <div className="flex h-[calc(100vh-4rem)] flex-col lg:flex-row">
-      <div className="flex flex-1 flex-col overflow-hidden border-b border-outline-variant lg:border-b-0 lg:border-r">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant p-4">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-b border-outline-variant lg:border-b-0 lg:border-r">
+        <div className="flex shrink-0 flex-col gap-2 border-b border-outline-variant px-3 py-2">
           <div className="flex items-center gap-2">
             <CashRegisterIcon className="h-5 w-5 text-primary" />
             <h1 className="text-lg font-bold text-on-surface">{title}</h1>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div aria-label="Acciones del punto de venta" className="flex items-center gap-1.5 overflow-x-auto pb-1 [&>a]:shrink-0 [&>a]:whitespace-nowrap [&>a]:px-2 [&>a]:py-1.5 [&>a]:text-xs [&>select]:shrink-0">
             <select
               aria-label="Sucursal de venta"
               value={branchId}
@@ -524,7 +524,7 @@ export default function PosSellClient({
           </p>
         )}
         {hasOpenCut && branch?.openEventName && (
-          <p role="status" className="mx-4 mt-3 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-sm font-semibold text-on-surface">
+          <p role="status" className="mx-3 mt-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-semibold text-on-surface">
             Ventas del evento: {branch.openEventName}. Los consumos de recetas se registran en este evento, no en el inventario de {branch.name}.
           </p>
         )}
@@ -555,12 +555,12 @@ export default function PosSellClient({
         )}
 
         {categories && categories.length > 0 && (
-          <div className="flex gap-2 overflow-x-auto border-b border-outline-variant p-3">
+          <div className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-outline-variant px-3 py-2">
             {categories.map((cat) => (
               <button
                 key={cat.id}
                 onClick={() => setActiveCategoryId(cat.id)}
-                className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition ${
+                className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                   activeCategoryId === cat.id
                     ? "bg-primary text-on-primary"
                     : "bg-surface-container text-on-surface-variant hover:text-on-surface"
@@ -572,7 +572,7 @@ export default function PosSellClient({
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="flex-1 overflow-y-auto p-3">
           {categories && categories.length === 0 && (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
               <GridIcon className="h-8 w-8 text-on-surface-variant" />
@@ -591,36 +591,42 @@ export default function PosSellClient({
           )}
 
           {activeCategory && (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+            <div className="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,6.25rem),1fr))] gap-2">
               {activeCategory.products.map((product) => (
                 <button
                   key={product.id}
                   onClick={() => handleProductClick(product)}
-                  className="flex flex-col overflow-hidden rounded-xl border border-outline-variant bg-surface-container/60 text-left transition hover:border-primary/40 hover:scale-[1.02]"
+                  className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-outline-variant bg-surface-container/60 text-left transition hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   {(() => {
-                    const visual = getProductVisual(product.icon);
-                    return visual.type === "image" ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={visual.url}
-                        alt={product.name}
-                        className="h-20 w-full object-cover"
-                      />
-                    ) : (
-                      <div
-                        className="flex h-20 w-full items-center justify-center text-lg font-bold text-white/90"
-                        style={{ backgroundColor: visual.hex }}
-                      >
-                        {product.name.slice(0, 1).toUpperCase()}
+                    const visual = getCashierProductVisual(activeCategory.name, product.name, product.icon);
+                    return (
+                      <div aria-hidden="true" className="relative grid h-14 w-full place-items-center overflow-hidden bg-surface-container">
+                        <span
+                          className="grid size-7 place-items-center rounded-md text-xs font-bold text-on-surface"
+                          style={visual.type === "color" ? { border: `1px solid ${visual.hex}` } : undefined}
+                        >
+                          {product.name.slice(0, 1).toUpperCase()}
+                        </span>
+                        {visual.type === "image" && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={visual.url}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            onError={(event) => { event.currentTarget.hidden = true; }}
+                            className="absolute inset-0 h-full w-full bg-surface-container object-contain p-1"
+                          />
+                        )}
                       </div>
                     );
                   })()}
-                  <div className="flex flex-1 flex-col items-start justify-between gap-1 p-3">
-                    <span className="text-sm font-semibold text-on-surface">
+                  <div className="flex flex-1 flex-col items-start justify-between gap-0.5 px-2 py-1.5">
+                    <span className="break-words text-xs font-semibold leading-tight text-on-surface">
                       {product.name}
                     </span>
-                    <span className="text-xs text-on-surface-variant">
+                    <span className="text-[11px] leading-tight text-on-surface-variant">
                       {product.variants.filter((v) => v.active).length > 1
                         ? "Varias opciones"
                         : formatCurrency(product.variants[0]?.price ?? 0)}
@@ -643,7 +649,7 @@ export default function PosSellClient({
         </div>
       </div>
 
-      <div className="flex w-full flex-col lg:w-96">
+      <div className="flex min-h-0 w-full flex-col lg:w-72 lg:shrink-0 xl:w-80">
         <div className="flex items-center justify-between border-b border-outline-variant p-4">
           <h2 className="text-sm font-bold uppercase tracking-wide text-on-surface-variant">
             Carrito
