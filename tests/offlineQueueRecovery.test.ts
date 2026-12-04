@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { syncOfflineQueue } from "../lib/offline/sync";
-import { cancelQueuedOperation, retryQueuedOperation } from "../lib/offline/queue";
+import { cancelQueuedOperation, discardDuplicateClockIn, retryQueuedOperation } from "../lib/offline/queue";
 import type { OfflineOperation } from "../lib/offline/types";
 
 // Simula operaciones IndexedDB readwrite con get+put dentro de la MISMA
@@ -196,4 +196,46 @@ test("rechazo por sucursal distinta conserva el error y no manda recibos ni cier
   assert.deepEqual(rows.get("1")?.payload, sale.payload);
   assert.equal(rows.get("2")?.status, "pending");
   assert.equal(rows.get("3")?.status, "pending");
+});
+
+const localClockIn: OfflineOperation = {
+  ...operation("1", "timeclock.clock-in"),
+  status: "failed", lastError: "Ya existe un turno abierto",
+  payload: { branchId: "bar", clockIn: "2026-12-04T01:40:00Z" },
+};
+const existingShift = { id: "server-shift", branchId: "bar", clockIn: "2026-12-03T23:30:00Z" };
+
+test("confirmed duplicate timeclock entry is preserved locally and the following operation can sync", async () => {
+  reset(localClockIn, operation("2"));
+  const sent: string[] = [];
+  globalThis.fetch = async (_url, init) => {
+    sent.push(JSON.parse(String(init?.body)).clientOperationId);
+    return Response.json({ success: true }, { status: 201 });
+  };
+  assert.equal(await discardDuplicateClockIn("1", existingShift), "discarded");
+  assert.equal(rows.get("1")?.status, "cancelled");
+  assert.match(rows.get("1")?.lastError ?? "", /server-shift/);
+  assert.deepEqual(rows.get("1")?.payload, localClockIn.payload);
+  assert.deepEqual(sent, []);
+  await syncOfflineQueue();
+  assert.deepEqual(sent, ["2"]);
+  assert.ok(rows.has("1"));
+});
+
+test("never discards a clock-in if a queued clock-out would lose its entry", async () => {
+  reset(localClockIn, { ...operation("2", "timeclock.clock-out"), payload: { entryId: "1" } });
+  assert.equal(await discardDuplicateClockIn("1", existingShift), "dependent-clock-out");
+  assert.equal(rows.get("1")?.status, "failed");
+  assert.equal(rows.get("2")?.status, "pending");
+});
+
+test("never discards a sale, another clock-in error, a different branch, or an old shift", async () => {
+  reset(localClockIn, { ...operation("2"), status: "failed", lastError: localClockIn.lastError }, {
+    ...localClockIn, id: "3", lastError: "Sucursal no autorizada",
+  });
+  assert.equal(await discardDuplicateClockIn("2", existingShift), "not-matching");
+  assert.equal(await discardDuplicateClockIn("3", existingShift), "not-matching");
+  assert.equal(await discardDuplicateClockIn("1", { ...existingShift, branchId: "other" }), "not-matching");
+  assert.equal(await discardDuplicateClockIn("1", { ...existingShift, clockIn: "2026-12-01T23:30:00Z" }), "not-matching");
+  assert.ok([...rows.values()].every((row) => row.status === "failed"));
 });

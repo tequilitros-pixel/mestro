@@ -17,3 +17,19 @@ export function describeFailedOperation(operation: OfflineOperation): string {
   return operation.lastError?.trim().slice(0, 600)
     || "No se guardó un motivo. Revisa el historial antes de reenviar la operación.";
 }
+
+
+/** Only the explicit time-clock conflict can be reconciled as a duplicate. */
+export function conflictingClockIn(operation: OfflineOperation): { branchId: string; clockIn: string } | null {
+  if (operation.kind !== "timeclock.clock-in" || operation.status !== "failed"
+    || operation.lastError?.trim() !== "Ya existe un turno abierto") return null;
+  const { branchId, clockIn } = operation.payload as Record<string, unknown>;
+  return typeof branchId === "string" && branchId && typeof clockIn === "string" && Number.isFinite(Date.parse(clockIn))
+    ? { branchId, clockIn }
+    : null;
+}
+
+export function isComparableClockIn(local: { branchId: string; clockIn: string }, open: { branchId: string; clockIn: Date | string }): boolean {
+  return local.branchId === open.branchId
+    && Math.abs(Date.parse(local.clockIn) - new Date(open.clockIn).getTime()) < 24 * 60 * 60 * 1000;
+}

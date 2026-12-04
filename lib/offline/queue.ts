@@ -1,6 +1,7 @@
 "use client";
 
 import type { OfflineOperation } from "./types";
+import { conflictingClockIn, isComparableClockIn } from "./review";
 
 const DATABASE_NAME = "maestro-offline";
 const DATABASE_VERSION = 1;
@@ -136,6 +137,35 @@ export async function cancelQueuedOperation(id: string, reason?: string) {
     } satisfies OfflineOperation);
     return true;
   })) === true;
+}
+
+/** Preserve the local audit trail and never orphan a queued clock-out. */
+export async function discardDuplicateClockIn(
+  id: string,
+  open: { id: string; branchId: string; clockIn: Date | string },
+): Promise<"discarded" | "dependent-clock-out" | "not-matching"> {
+  const result = await mutateOperation(id, ["failed"], (operation, store) => {
+    const outcome: { status: "discarded" | "dependent-clock-out" | "not-matching" } = { status: "not-matching" };
+    const local = conflictingClockIn(operation);
+    if (!local || !isComparableClockIn(local, open)) return outcome;
+    const request = store.getAll();
+    request.onsuccess = () => {
+      const operations = request.result as OfflineOperation[];
+      if (open.id !== id && operations.some((item) => item.kind === "timeclock.clock-out" && item.status !== "cancelled"
+        && (item.payload as Record<string, unknown>).entryId === id)) {
+        outcome.status = "dependent-clock-out";
+        return;
+      }
+      store.put({
+        ...operation,
+        status: "cancelled",
+        lastError: `Entrada local descartada por duplicada; turno conservado: ${open.id}.`,
+      } satisfies OfflineOperation);
+      outcome.status = "discarded";
+    };
+    return outcome;
+  });
+  return result?.status ?? "not-matching";
 }
 
 /** Sólo una acción humana vuelve a activar una operación fallida. */
