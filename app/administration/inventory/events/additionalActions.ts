@@ -2,8 +2,9 @@
 
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
+import { DomainError } from "@/lib/domain/errors";
 import { requireModuleActionAccess } from "@/lib/auth";
-import { baseContent } from "@/lib/inventory/presentation";
+import { basePerUnit } from "@/lib/inventory/eventAnalytics";
 import { normalizeManualInventoryQuantity } from "@/lib/inventory/manualMovements";
 import { getNormalizedContentPerUnit, getPiecePresentationSize } from "@/lib/inventory/units";
 import { recordEventAdditionalMovement } from "@/lib/inventory/eventAdditionalMovements";
@@ -26,11 +27,11 @@ function normalizedFactor(product: Parameters<typeof normalizeManualInventoryQua
       throw new EventInputError("Configura la unidad y presentación del producto antes de cargarlo al evento.");
     }
   }
-  return new Prisma.Decimal(baseContent({
-    handlingUnit: product.handlingUnit,
+  return new Prisma.Decimal(basePerUnit({
+    unit: product.unit,
     contentPerUnit: product.contentPerUnit === null ? null : Number(product.contentPerUnit),
     contentUnit: product.contentUnit,
-  }) ?? 1);
+  }));
 }
 
 function readQuantity(value: string, allowZero = false) {
@@ -54,7 +55,7 @@ async function requireBranchAccess(tx: Prisma.TransactionClient, user: { id: str
 }
 
 function actionError(error: unknown, fallback: string) {
-  if (error instanceof EventInputError) return error.message;
+  if (error instanceof EventInputError || error instanceof DomainError) return error.message;
   console.error(fallback, error);
   return fallback;
 }
@@ -63,70 +64,94 @@ export type AdditionalActionResult =
   | { success: true; message: string; id?: string; nextOperationId: string }
   | { success: false; error: string };
 
-export async function addEventSupplyAction(input: {
+export async function registerEventEntryAction(input: {
   eventId: string;
-  productId: string;
-  sourceBranchId: string;
-  quantity: string;
+  sourceBranchId: string | null;
+  items: Array<{ productId: string; quantity: string }>;
   notes: string;
   operationId: string;
 }): Promise<AdditionalActionResult> {
   try {
     const user = await requireModuleActionAccess("/administration/inventory/events");
-    const quantity = readQuantity(input.quantity);
     const notes = input.notes.trim().slice(0, 500);
-    const { result } = await executeIdempotent({
+    const items = input.items.map(({ productId, quantity }) => ({
+      productId, quantity: readQuantity(quantity).toString(),
+    })).sort((a, b) => a.productId.localeCompare(b.productId));
+    const ids = items.map((item) => item.productId);
+    if (!ids.length || new Set(ids).size !== ids.length) {
+      throw new EventInputError("Captura al menos un producto y una sola cantidad por producto.");
+    }
+    const branchId = input.sourceBranchId;
+    await executeIdempotent({
       operationId: input.operationId,
-      command: "AddEventSupply",
-      payload: { eventId: input.eventId, productId: input.productId, sourceBranchId: input.sourceBranchId, quantity: quantity.toString(), notes },
-      receiptContext: { actorId: user.id, branchId: input.sourceBranchId },
+      command: "RegisterEventEntry",
+      payload: { eventId: input.eventId, actorId: user.id, branchId, items, notes },
+      receiptContext: { actorId: user.id, branchId: branchId ?? undefined },
+      transactionOptions: { timeout: 60000 },
       execute: async (tx) => {
         await tx.$queryRaw`SELECT "id" FROM "ServiceEvent" WHERE "id"=${input.eventId} FOR UPDATE`;
         const event = await tx.serviceEvent.findUnique({ where: { id: input.eventId } });
-        if (!event || !event.checkoutConfirmedAt || event.returnConfirmedAt || event.status === "CANCELLED") {
-          throw new EventInputError("El evento debe tener la salida confirmada y el regreso pendiente.");
+        if (!event || event.returnConfirmedAt || event.status === "CANCELLED" || event.status === "COMPLETED") {
+          throw new EventInputError("El evento ya no admite entradas de inventario.");
         }
-        await requireBranchAccess(tx, user, input.sourceBranchId);
-        await tx.$queryRaw`SELECT "id" FROM "InventoryProduct" WHERE "id"=${input.productId} FOR UPDATE`;
-        const product = await tx.inventoryProduct.findUnique({ where: { id: input.productId } });
-        if (!product?.isActive || product.archivedAt || !product.trackStock) {
-          throw new EventInputError("Selecciona un producto activo con seguimiento de stock.");
+        if (branchId !== null) {
+          if (!event.checkoutConfirmedAt) throw new EventInputError("Confirma la salida antes de registrar envíos desde una sucursal.");
+          await requireBranchAccess(tx, user, branchId);
         }
-        const factor = normalizedFactor(product);
-        const normalizedQuantity = quantity.times(factor);
-        if (normalizedQuantity.gt("99999999999.999")) {
-          throw new EventInputError("La cantidad supera el límite permitido para esta presentación.");
-        }
-        const unitCost = product.unitCost;
-        const addition = await tx.eventAddedProduct.create({
-          data: {
+
+        await tx.$queryRaw`SELECT "id" FROM "InventoryProduct" WHERE "id" IN (${Prisma.join(ids)}) ORDER BY "id" FOR UPDATE`;
+        const products = await tx.inventoryProduct.findMany({
+          where: { id: { in: ids }, isActive: true, archivedAt: null, trackStock: true },
+        });
+        if (products.length !== ids.length) throw new EventInputError("Uno de los productos ya no está disponible para inventario.");
+        const byId = new Map(products.map((product) => [product.id, product]));
+        const entries = items.map((item): Prisma.EventAddedProductCreateManyInput => {
+          const product = byId.get(item.productId)!;
+          const quantity = new Prisma.Decimal(item.quantity);
+          const normalizedQuantity = quantity.times(normalizedFactor(product));
+          if (normalizedQuantity.gt("99999999999.999") || normalizedQuantity.toDecimalPlaces(3).isZero()) {
+            throw new EventInputError(`Revisa la cantidad de ${product.name} para esta presentación.`);
+          }
+          return {
             eventId: event.id,
             productId: product.id,
-            sourceType: "ENVIO_SUCURSAL",
-            sourceBranchId: input.sourceBranchId,
+            sourceType: branchId === null ? "OTRO" : "ENVIO_SUCURSAL",
+            sourceBranchId: branchId,
             quantityOriginal: quantity,
             handlingUnit: product.handlingUnit,
             contentPerUnit: product.contentPerUnit,
             contentUnit: product.contentUnit,
             normalizedQuantity,
-            unitCost,
-            totalCost: unitCost === null ? null : new Prisma.Decimal(unitCost).times(quantity).toDecimalPlaces(2),
+            unitCost: product.unitCost,
+            totalCost: product.unitCost?.times(quantity).toDecimalPlaces(2) ?? null,
             notes: notes || null,
             addedById: user.id,
-          },
+          };
         });
-        const movementId = await recordEventAdditionalMovement(tx, {
-          addition, product, branchId: input.sourceBranchId, actorId: user.id,
-          operationId: input.operationId, returning: false,
-        });
-        await tx.eventAddedProduct.update({ where: { id: addition.id }, data: { movementId } });
-        return { type: "EventAddedProduct", id: addition.id };
+        const additions = await tx.eventAddedProduct.createManyAndReturn({ data: entries });
+        if (branchId !== null) {
+          for (const addition of additions.sort((a, b) => a.productId!.localeCompare(b.productId!))) {
+            const product = byId.get(addition.productId!)!;
+            try {
+              const movementId = await recordEventAdditionalMovement(tx, {
+                addition, product, branchId, actorId: user.id, operationId: input.operationId, returning: false,
+              });
+              await tx.eventAddedProduct.update({ where: { id: addition.id }, data: { movementId } });
+            } catch (error) {
+              if (error instanceof Error && error.message.startsWith("Existencia insuficiente")) {
+                throw new EventInputError(`${product.name}. ${error.message}`);
+              }
+              throw error;
+            }
+          }
+        }
+        return { type: "EventEntry", id: input.operationId, additionIds: additions.map(({ id }) => id) };
       },
     });
     revalidatePath(`/administration/inventory/events/${input.eventId}`);
-    return { success: true, message: "Carga adicional registrada.", id: String(result.id), nextOperationId: generateOperationId() };
+    return { success: true, message: "Entrada guardada.", nextOperationId: generateOperationId() };
   } catch (error) {
-    return { success: false, error: actionError(error, "No fue posible registrar la carga adicional.") };
+    return { success: false, error: actionError(error, "No fue posible guardar la entrada de inventario.") };
   }
 }
 
