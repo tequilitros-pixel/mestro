@@ -9,6 +9,8 @@ import { denominationTotal, validDenominationRows } from "@/lib/cash-cuts/denomi
 import { parseDateOnly } from "@/lib/dateOnly";
 import { getCurrentCashCutWeek } from "@/lib/cash-cuts/readScope";
 
+import { blindCashCount, canReviewCashCount } from "@/lib/cash-cuts/blindCount";
+
 const ROLES_QUE_PUEDEN_ABRIR_CORTE = ["ADMIN", "GERENTE", "ENCARGADO"];
 const CASH_CUT_STATUSES = ["ABIERTO", "CERRADO", "AUDITADO"] as const;
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -118,7 +120,7 @@ export async function GET(request: Request) {
   // está activo, leer lo efectivamente acumulado en los métodos de pago.
   // Esto no modifica la caja ni duplica las ventas registradas por el POS.
   return NextResponse.json(cashCuts.map(({ salesByMethod, ...cut }) => ({
-    ...cut,
+    ...(canReviewCashCount(scope, cut) ? cut : blindCashCount(cut)),
     totalSales: cut.status === "ABIERTO"
       ? Math.round(salesByMethod.reduce((sum, payment) => sum + payment.amount, 0) * 100) / 100
       : cut.totalSales,
@@ -127,11 +129,10 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const scope = await getCashCutScope(["/cash-cuts", "/cash-cuts/daily"]);
-  const user = scope?.user;
-
-  if (!user) {
+  if (!scope) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
+  const { user } = scope;
 
   if (!ROLES_QUE_PUEDEN_ABRIR_CORTE.includes(user.role)) {
     return NextResponse.json({ error: "No tienes permiso para abrir un corte" }, { status: 403 });
@@ -181,7 +182,7 @@ export async function POST(request: Request) {
         })
       : null;
     if (existing) {
-      return NextResponse.json(existing);
+      return NextResponse.json(canReviewCashCount(scope, existing) ? existing : blindCashCount(existing));
     }
   }
 
@@ -284,7 +285,7 @@ export async function POST(request: Request) {
         return [{ product: "Inventario pendiente de revisión", required: 0, available: 0, missing: 0, unit: "", note: "Consulta las existencias con el encargado." }];
       })
     : [];
-  return NextResponse.json({ ...result.cashCut, stockWarnings }, { status: 201 });
+  return NextResponse.json({ ...(canReviewCashCount(scope, result.cashCut) ? result.cashCut : blindCashCount(result.cashCut)), stockWarnings }, { status: 201 });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "No fue posible abrir el corte." }, { status: 409 });
   }

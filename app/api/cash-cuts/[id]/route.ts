@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { canWriteCashCut, getCashCutScope, withCashCutReadScope, withCashCutScope } from "@/lib/cash-cuts/access";
 
+import { blindCashCount, canReviewCashCount } from "@/lib/cash-cuts/blindCount";
+
 const ROLES_QUE_PUEDEN_EDITAR = ["ADMIN", "GERENTE", "ENCARGADO"];
 
 export async function GET(
@@ -87,15 +89,17 @@ export async function GET(
     return NextResponse.json({ error: "Corte no encontrado" }, { status: 404 });
   }
 
+  const canReview = canReviewCashCount(scope, cashCut);
   return NextResponse.json({
-    ...cashCut,
+    ...(canReview ? cashCut : blindCashCount(cashCut)),
+    canReviewCashCount: canReview,
     evidences: cashCut.evidences.map((evidence) => ({
       ...evidence,
       url: evidence.url.startsWith("http")
         ? evidence.url
         : `/api/cash-cuts/${id}/evidencias/${evidence.id}/file?name=${encodeURIComponent(evidence.url)}`,
     })),
-  });
+  }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function PATCH(
@@ -164,7 +168,7 @@ export async function PATCH(
   }
 
   if (Object.keys(data).length === 0) {
-    return NextResponse.json(existing);
+    return NextResponse.json(canReviewCashCount(scope, existing) ? existing : blindCashCount(existing));
   }
 
   const updated = await prisma.cashCut.update({
@@ -178,5 +182,5 @@ export async function PATCH(
     },
   });
 
-  return NextResponse.json(updated);
+  return NextResponse.json(canReviewCashCount(scope, updated) ? updated : blindCashCount(updated));
 }

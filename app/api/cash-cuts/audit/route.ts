@@ -4,6 +4,8 @@ import { getCurrentUserWithAnyModuleAccess, getAccessibleBranchIds } from "@/lib
 import { addDaysToDateOnly, businessDayStart } from "@/lib/dateOnly";
 import { getCashCutScope, withCashCutReadScope } from "@/lib/cash-cuts/access";
 
+import { canReviewCashCount } from "@/lib/cash-cuts/blindCount";
+
 export async function GET(req: NextRequest) {
   const user = await getCurrentUserWithAnyModuleAccess(["/cash-cuts/audit"]);
 
@@ -68,8 +70,8 @@ export async function GET(req: NextRequest) {
       branch: e.cashCut.branch.name,
       action: e.action,
       field: e.field,
-      oldValue: e.oldValue,
-      newValue: e.newValue,
+      oldValue: canReviewCashCount(scope, e.cashCut) ? e.oldValue : null,
+      newValue: canReviewCashCount(scope, e.cashCut) ? e.newValue : null,
       user: e.user.name,
       createdAt: e.createdAt,
     })),

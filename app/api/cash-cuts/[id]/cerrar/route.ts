@@ -21,6 +21,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { getCashCutScope, withCashCutScope } from "@/lib/cash-cuts/access";
 import { denominationTotal, validDenominationRows } from "@/lib/cash-cuts/denominations";
 import { createEnvelopeForCashCut } from "@/lib/cash-cuts/safeEnvelopes";
+import { cashCloseReceipt } from "@/lib/cash-cuts/blindCount";
 import { envelopeNumberForClose } from "@/lib/cash-cuts/envelopeNumber";
 
 const ROLES_QUE_PUEDEN_CERRAR = ["ADMIN", "GERENTE", "ENCARGADO"];
@@ -76,7 +77,7 @@ export async function POST(
   } = body;
 
   if (cashCut.status !== "ABIERTO") {
-    if (clientOperationId) return NextResponse.json({ cashCut, duplicate: true });
+    if (clientOperationId) return NextResponse.json({ cashCut: cashCloseReceipt(cashCut), duplicate: true });
     return NextResponse.json({ error: "Este corte ya está cerrado" }, { status: 403 });
   }
 
@@ -232,7 +233,7 @@ export async function POST(
       return cut;
     });
 
-    return NextResponse.json({ cashCut: updated, assignmentWarning });
+    return NextResponse.json({ cashCut: cashCloseReceipt(updated), assignmentWarning });
   } catch (error) {
     if (!(error instanceof CashCutAlreadyClosedError)) throw error;
 
@@ -240,7 +241,7 @@ export async function POST(
       where: withCashCutScope(scope, { id: cashCutId }),
     });
     if (clientOperationId && current) {
-      return NextResponse.json({ cashCut: current, duplicate: true });
+      return NextResponse.json({ cashCut: cashCloseReceipt(current), duplicate: true });
     }
     return NextResponse.json({ error: "Este corte ya está cerrado" }, { status: 409 });
   }
