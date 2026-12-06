@@ -18,7 +18,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { getCashCutScope, withCashCutScope } from "@/lib/cash-cuts/access";
+import { getCashCutScope, redactCutForRole, withCashCutScope } from "@/lib/cash-cuts/access";
 import { denominationTotal, validDenominationRows } from "@/lib/cash-cuts/denominations";
 import { createEnvelopeForCashCut } from "@/lib/cash-cuts/safeEnvelopes";
 import { envelopeNumberForClose } from "@/lib/cash-cuts/envelopeNumber";
@@ -76,7 +76,7 @@ export async function POST(
   } = body;
 
   if (cashCut.status !== "ABIERTO") {
-    if (clientOperationId) return NextResponse.json({ cashCut, duplicate: true });
+    if (clientOperationId) return NextResponse.json({ cashCut: redactCutForRole(cashCut, user.role), duplicate: true });
     return NextResponse.json({ error: "Este corte ya está cerrado" }, { status: 403 });
   }
 
@@ -232,7 +232,10 @@ export async function POST(
       return cut;
     });
 
-    return NextResponse.json({ cashCut: updated, assignmentWarning });
+    // Corte ciego: la confirmacion del cierre solo incluye
+    // cashExpected/difference para ADMIN; para el resto van en null
+    // y la pantalla muestra un mensaje neutro, sin montos.
+    return NextResponse.json({ cashCut: redactCutForRole(updated, user.role), assignmentWarning });
   } catch (error) {
     if (!(error instanceof CashCutAlreadyClosedError)) throw error;
 
@@ -240,7 +243,7 @@ export async function POST(
       where: withCashCutScope(scope, { id: cashCutId }),
     });
     if (clientOperationId && current) {
-      return NextResponse.json({ cashCut: current, duplicate: true });
+      return NextResponse.json({ cashCut: redactCutForRole(current, user.role), duplicate: true });
     }
     return NextResponse.json({ error: "Este corte ya está cerrado" }, { status: 409 });
   }

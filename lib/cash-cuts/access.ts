@@ -220,3 +220,12 @@ export function isCurrentManagerBusinessWeek(role: UserRole, value: Date) {
   const range = currentBusinessWeekRange();
   return value >= range.from && value < range.toExclusive;
 }
+
+// Corte ciego (esperado/diferencia solo ADMIN): los helpers viven en
+// un modulo puro para poder probarlos sin prisma; se re-exportan
+// desde aqui porque las rutas ya importan el alcance desde access.
+export {
+  canSeeCashExpected,
+  redactCutForRole,
+  redactDifferenceAuditEntry,
+} from "@/lib/cash-cuts/blind";

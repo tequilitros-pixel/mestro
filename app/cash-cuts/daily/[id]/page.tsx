@@ -84,6 +84,8 @@ interface CashCut {
   cashCounted: number | null;
   cashExpected: number | null;
   difference: number | null;
+  /** Solo ADMIN ve efectivo esperado y diferencia (corte ciego). */
+  canSeeExpected?: boolean;
   envelopeAmount: number | null;
   envelopeNumber: string | null;
   nextFund: number | null;
@@ -133,8 +135,9 @@ interface CloseResult {
   assignmentWarning?: string;
   confirmation?: {
     cashCounted: number;
-    cashExpected: number;
-    difference: number;
+    /** null para no ADMIN: el corte es ciego y la confirmación es neutra. */
+    cashExpected: number | null;
+    difference: number | null;
     envelopeAmount: number;
     nextFund: number;
     envelopeNumber: string | null;
@@ -258,14 +261,18 @@ function ClosedCutSummary({ cashCut }: { cashCut: CashCut }) {
         <h2 className="mb-3 text-base font-bold text-on-surface">Resultado de caja</h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Card><CardLabel>Fondo inicial</CardLabel><CardValue>{formatMoney(cashCut.startingFund)}</CardValue></Card>
-          <Card><CardLabel>Efectivo esperado</CardLabel><CardValue>{formatMoney(cashCut.cashExpected)}</CardValue></Card>
+          {cashCut.canSeeExpected === true && (
+            <Card><CardLabel>Efectivo esperado</CardLabel><CardValue>{formatMoney(cashCut.cashExpected)}</CardValue></Card>
+          )}
           <Card><CardLabel>Efectivo contado</CardLabel><CardValue>{formatMoney(cashCut.cashCounted)}</CardValue></Card>
           <Card><CardLabel>Al sobre</CardLabel><CardValue>{formatMoney(cashCut.envelopeAmount)}</CardValue></Card>
           <Card><CardLabel>Fondo restante</CardLabel><CardValue>{formatMoney(cashCut.nextFund)}</CardValue></Card>
-          <Card>
-            <CardLabel>Diferencia</CardLabel>
-            <p className={`text-2xl font-bold ${(cashCut.difference ?? 0) < 0 ? "text-error" : "text-on-surface"}`}>{formatMoney(cashCut.difference)}</p>
-          </Card>
+          {cashCut.canSeeExpected === true && (
+            <Card>
+              <CardLabel>Diferencia</CardLabel>
+              <p className={`text-2xl font-bold ${(cashCut.difference ?? 0) < 0 ? "text-error" : "text-on-surface"}`}>{formatMoney(cashCut.difference)}</p>
+            </Card>
+          )}
         </div>
         {(cashCut.envelopeNumber || cashCut.envelopeNotes) && (
           <Card className="mt-3">
@@ -621,7 +628,12 @@ function OpenCashSummary({ cashCut }: { cashCut: CashCut }) {
   const cashSales = cashCut.salesByMethod.find((sale) => sale.method === "EFECTIVO")?.amount ?? 0;
   const totalInflows = cashCut.inflows.reduce((sum, inflow) => sum + inflow.amount, 0);
   const totalOutflows = cashCut.outflows.reduce((sum, outflow) => sum + outflow.amount, 0);
-  const expectedCash = cashCut.startingFund + cashSales + totalInflows - totalOutflows;
+  // Corte ciego: el esperado solo se calcula (y se muestra) para ADMIN.
+  // Para el resto ni siquiera se suma en el cliente.
+  const canSeeExpected = cashCut.canSeeExpected === true;
+  const expectedCash = canSeeExpected
+    ? cashCut.startingFund + cashSales + totalInflows - totalOutflows
+    : null;
   const openingBreakdown = cashCut.denominations.filter((d) => d.context === "APERTURA");
 
   return (
@@ -629,7 +641,9 @@ function OpenCashSummary({ cashCut }: { cashCut: CashCut }) {
       <div>
         <h2 className="text-base font-bold text-on-surface">Efectivo registrado</h2>
         <p className="mt-1 text-xs text-on-surface-variant">
-          El efectivo esperado se calcula con el fondo, ventas en efectivo, entradas y salidas. El conteo físico se confirma al cerrar.
+          {canSeeExpected
+            ? "El efectivo esperado se calcula con el fondo, ventas en efectivo, entradas y salidas. El conteo físico se confirma al cerrar."
+            : "Registra fondo, ventas, entradas y salidas. El conteo físico se confirma al cerrar."}
         </p>
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -637,7 +651,9 @@ function OpenCashSummary({ cashCut }: { cashCut: CashCut }) {
         <Card><CardLabel>Ventas en efectivo</CardLabel><CardValue>{formatMoney(cashSales)}</CardValue></Card>
         <Card><CardLabel>Entradas</CardLabel><CardValue>{formatMoney(totalInflows)}</CardValue></Card>
         <Card><CardLabel>Salidas</CardLabel><CardValue>{formatMoney(totalOutflows)}</CardValue></Card>
-        <Card highlight className="col-span-2 sm:col-span-1"><CardLabel>Efectivo esperado en caja</CardLabel><CardValue>{formatMoney(expectedCash)}</CardValue></Card>
+        {expectedCash !== null && (
+          <Card highlight className="col-span-2 sm:col-span-1"><CardLabel>Efectivo esperado en caja</CardLabel><CardValue>{formatMoney(expectedCash)}</CardValue></Card>
+        )}
       </div>
       {openingBreakdown.length > 0 ? (
         <DenominationBreakdownView title="Desglose registrado al abrir" rows={openingBreakdown} />
@@ -1092,9 +1108,14 @@ function CierreStep({ cashCutId, cashCut, onSaved }: StepProps) {
   // abierto por error o un día sin operación). El conteo físico sigue siendo obligatorio.
   const canClose = true;
   const cashSales = cashCut.salesByMethod.find((sale) => sale.method === "EFECTIVO")?.amount ?? 0;
-  const expectedCash = cashCut.startingFund + cashSales +
-    cashCut.inflows.reduce((sum, inflow) => sum + inflow.amount, 0) -
-    cashCut.outflows.reduce((sum, outflow) => sum + outflow.amount, 0);
+  // Corte ciego: para no ADMIN no se calcula el esperado ni siquiera
+  // localmente (ni para mostrarlo ni para guardarlo en el dispositivo).
+  const canSeeExpected = cashCut.canSeeExpected === true;
+  const expectedCash = canSeeExpected
+    ? cashCut.startingFund + cashSales +
+      cashCut.inflows.reduce((sum, inflow) => sum + inflow.amount, 0) -
+      cashCut.outflows.reduce((sum, outflow) => sum + outflow.amount, 0)
+    : null;
 
   async function handleClose() {
     setError(null);
@@ -1124,14 +1145,14 @@ function CierreStep({ cashCutId, cashCut, onSaved }: StepProps) {
       const createdAt = new Date().toISOString();
       const offlineEnvelopeNumber = envelope > 0 ? envelopeNumberForClose(createdAt) : null;
       await enqueueOperation({ id: crypto.randomUUID(), kind: "cash-cut.close", createdAt, payload: closePayload });
-      saveLocalCut({ ...cashCut, status: "CERRADO", cashCounted, cashExpected: expectedCash, difference: cashCounted - expectedCash, envelopeAmount: envelope, envelopeNumber: offlineEnvelopeNumber, nextFund: cashCounted - envelope });
+      saveLocalCut({ ...cashCut, status: "CERRADO", cashCounted, cashExpected: expectedCash, difference: expectedCash !== null ? cashCounted - expectedCash : null, envelopeAmount: envelope, envelopeNumber: offlineEnvelopeNumber, nextFund: cashCounted - envelope });
       localStorage.removeItem(`maestro:open-cash-cut:${cashCut.branch.id}`);
       setResult({
         assignmentWarning: "Cierre guardado en el dispositivo y pendiente de sincronización.",
         confirmation: {
           cashCounted,
           cashExpected: expectedCash,
-          difference: cashCounted - expectedCash,
+          difference: expectedCash !== null ? cashCounted - expectedCash : null,
           envelopeAmount: envelope,
           nextFund: cashCounted - envelope,
           envelopeNumber: offlineEnvelopeNumber,
@@ -1181,6 +1202,9 @@ function CierreStep({ cashCutId, cashCut, onSaved }: StepProps) {
 
   if (result?.confirmation) {
     const confirmation = result.confirmation;
+    // Corte ciego: sin esperado ni diferencia, la confirmación es
+    // neutra — solo confirma que el corte quedó registrado.
+    const blind = confirmation.cashExpected === null || confirmation.difference === null;
     return (
       <div className="space-y-4">
         <Card highlight className="text-center">
@@ -1188,30 +1212,41 @@ function CierreStep({ cashCutId, cashCut, onSaved }: StepProps) {
             <CheckIcon className="h-6 w-6" />
           </div>
           <h2 className="text-2xl font-bold text-on-surface">Caja cerrada correctamente</h2>
-          <p className="mt-2 text-sm text-on-surface-variant">Revisa el resumen final del cierre.</p>
+          <p className="mt-2 text-sm text-on-surface-variant">{blind ? "Corte registrado." : "Revisa el resumen final del cierre."}</p>
         </Card>
 
         <div className="grid grid-cols-2 gap-3">
           <Card><CardLabel>Efectivo contado</CardLabel><CardValue>${confirmation.cashCounted.toFixed(2)}</CardValue></Card>
-          <Card><CardLabel>Efectivo esperado</CardLabel><CardValue>${confirmation.cashExpected.toFixed(2)}</CardValue></Card>
+          {confirmation.cashExpected !== null && (
+            <Card><CardLabel>Efectivo esperado</CardLabel><CardValue>${confirmation.cashExpected.toFixed(2)}</CardValue></Card>
+          )}
           <Card><CardLabel>Dinero al sobre</CardLabel><CardValue>${confirmation.envelopeAmount.toFixed(2)}</CardValue></Card>
           <Card><CardLabel>Fondo en caja</CardLabel><CardValue>${confirmation.nextFund.toFixed(2)}</CardValue></Card>
         </div>
 
-        <Card>
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <CardLabel>Diferencia del corte</CardLabel>
-              <CardValue>${confirmation.difference.toFixed(2)}</CardValue>
-            </div>
-            {confirmation.envelopeNumber && (
-              <div className="text-right">
-                <CardLabel>Número de sobre</CardLabel>
-                <p className="font-bold text-on-surface">{confirmation.envelopeNumber}</p>
+        {confirmation.difference !== null && (
+          <Card>
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <CardLabel>Diferencia del corte</CardLabel>
+                <CardValue>${confirmation.difference.toFixed(2)}</CardValue>
               </div>
-            )}
-          </div>
-        </Card>
+              {confirmation.envelopeNumber && (
+                <div className="text-right">
+                  <CardLabel>Número de sobre</CardLabel>
+                  <p className="font-bold text-on-surface">{confirmation.envelopeNumber}</p>
+                </div>
+              )}
+            </div>
+          </Card>
+        )}
+
+        {blind && confirmation.envelopeNumber && (
+          <Card>
+            <CardLabel>Número de sobre</CardLabel>
+            <p className="font-bold text-on-surface">{confirmation.envelopeNumber}</p>
+          </Card>
+        )}
 
         {result.assignmentWarning && <p className="text-sm text-secondary">{result.assignmentWarning}</p>}
 
@@ -1238,14 +1273,18 @@ function CierreStep({ cashCutId, cashCut, onSaved }: StepProps) {
 
     return (
       <div className="space-y-3">
-        <Card highlight>
-          <CardLabel>Diferencia</CardLabel>
-          <CardValue>${cashCut.difference?.toFixed(2)}</CardValue>
-        </Card>
-        <Card>
-          <CardLabel>Efectivo esperado</CardLabel>
-          <CardValue>${cashCut.cashExpected?.toFixed(2)}</CardValue>
-        </Card>
+        {canSeeExpected && (
+          <Card highlight>
+            <CardLabel>Diferencia</CardLabel>
+            <CardValue>${cashCut.difference?.toFixed(2)}</CardValue>
+          </Card>
+        )}
+        {canSeeExpected && (
+          <Card>
+            <CardLabel>Efectivo esperado</CardLabel>
+            <CardValue>${cashCut.cashExpected?.toFixed(2)}</CardValue>
+          </Card>
+        )}
         <Card>
           <CardLabel>Efectivo contado</CardLabel>
           <CardValue>${cashCut.cashCounted?.toFixed(2)}</CardValue>
