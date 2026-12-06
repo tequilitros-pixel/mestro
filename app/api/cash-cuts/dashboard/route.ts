@@ -11,6 +11,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
 
+  // Corte ciego: los agregados de diferencia solo los ve ADMIN.
+  const canSeeDifference = user.role === "ADMIN";
+
   const scope = await getCashCutScope(["/cash-cuts/dashboard"]);
   if (!scope) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
@@ -32,8 +35,9 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({
         period: { from: null, to: null },
         totalSales: 0,
-        totalDifference: 0,
-        cortesConDiferencia: 0,
+        totalDifference: canSeeDifference ? 0 : null,
+        cortesConDiferencia: canSeeDifference ? 0 : null,
+        canSeeDifference,
         totalSafeBalance: 0,
         salesByBranch: [],
         safeBalances: [],
@@ -87,9 +91,12 @@ export async function GET(req: NextRequest) {
     byBranchMap.set(key, entry);
   }
 
-  const salesByBranch = Array.from(byBranchMap.values()).sort(
-    (a, b) => b.totalSales - a.totalSales
-  );
+  const salesByBranch = Array.from(byBranchMap.values())
+    .sort((a, b) => b.totalSales - a.totalSales)
+    .map((entry) => ({
+      ...entry,
+      totalDifference: canSeeDifference ? entry.totalDifference : null,
+    }));
 
   const branches = await prisma.branch.findMany({
     where: {
@@ -114,14 +121,15 @@ export async function GET(req: NextRequest) {
     branch: c.branch.name,
     date: c.date,
     totalSales: c.totalSales,
-    difference: c.difference,
+    difference: canSeeDifference ? c.difference : null,
   }));
 
   return NextResponse.json({
     period: { from: dateFrom, to: dateTo },
     totalSales,
-    totalDifference,
-    cortesConDiferencia,
+    totalDifference: canSeeDifference ? totalDifference : null,
+    cortesConDiferencia: canSeeDifference ? cortesConDiferencia : null,
+    canSeeDifference,
     totalSafeBalance,
     salesByBranch,
     safeBalances,

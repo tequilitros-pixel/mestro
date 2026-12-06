@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { assertCashCutBranch, lockCashCutOwner } from "@/lib/pos/cashCutBranchGuard";
 import { getAccessibleBranchIds } from "@/lib/auth";
-import { getCashCutScope, withCashCutReadScope, withCashCutScope } from "@/lib/cash-cuts/access";
+import { getCashCutScope, redactCutForRole, withCashCutReadScope, withCashCutScope } from "@/lib/cash-cuts/access";
 import { isBranchAllowed } from "@/lib/branches/access";
 import { denominationTotal, validDenominationRows } from "@/lib/cash-cuts/denominations";
 import { parseDateOnly } from "@/lib/dateOnly";
@@ -117,8 +117,9 @@ export async function GET(request: Request) {
   // El total de un corte ABIERTO se consolida al cerrarlo. Mientras
   // está activo, leer lo efectivamente acumulado en los métodos de pago.
   // Esto no modifica la caja ni duplica las ventas registradas por el POS.
+  // Corte ciego: para no ADMIN, cashExpected/difference salen en null.
   return NextResponse.json(cashCuts.map(({ salesByMethod, ...cut }) => ({
-    ...cut,
+    ...redactCutForRole(cut, scope.user.role),
     totalSales: cut.status === "ABIERTO"
       ? Math.round(salesByMethod.reduce((sum, payment) => sum + payment.amount, 0) * 100) / 100
       : cut.totalSales,
@@ -181,7 +182,7 @@ export async function POST(request: Request) {
         })
       : null;
     if (existing) {
-      return NextResponse.json(existing);
+      return NextResponse.json(redactCutForRole(existing, user.role));
     }
   }
 
@@ -284,7 +285,7 @@ export async function POST(request: Request) {
         return [{ product: "Inventario pendiente de revisión", required: 0, available: 0, missing: 0, unit: "", note: "Consulta las existencias con el encargado." }];
       })
     : [];
-  return NextResponse.json({ ...result.cashCut, stockWarnings }, { status: 201 });
+  return NextResponse.json({ ...redactCutForRole(result.cashCut, user.role), stockWarnings }, { status: 201 });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "No fue posible abrir el corte." }, { status: 409 });
   }

@@ -9,7 +9,8 @@ import { formatCivilDate } from "@/lib/dateTime";
 interface BranchSales {
   branch: string;
   totalSales: number;
-  totalDifference: number;
+  /** null para no ADMIN (corte ciego). */
+  totalDifference: number | null;
   count: number;
 }
 
@@ -30,8 +31,10 @@ interface RecentCut {
 interface DashboardData {
   period: { from: string; to: string };
   totalSales: number;
-  totalDifference: number;
-  cortesConDiferencia: number;
+  /** null para no ADMIN (corte ciego): no se muestran diferencias. */
+  totalDifference: number | null;
+  cortesConDiferencia: number | null;
+  canSeeDifference?: boolean;
   totalSafeBalance: number;
   salesByBranch: BranchSales[];
   safeBalances: SafeBalance[];
@@ -108,8 +111,12 @@ export default function DashboardPage() {
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <MetricCard label="Ventas totales" value={formatCurrency(data.totalSales)} />
-            <MetricCard label="Diferencia acumulada" value={formatCurrency(data.totalDifference)} tone={data.totalDifference < 0 ? "danger" : "success"} />
-            <MetricCard label="Cortes con diferencia" value={data.cortesConDiferencia} />
+            {data.totalDifference !== null && (
+              <MetricCard label="Diferencia acumulada" value={formatCurrency(data.totalDifference)} tone={data.totalDifference < 0 ? "danger" : "success"} />
+            )}
+            {data.cortesConDiferencia !== null && (
+              <MetricCard label="Cortes con diferencia" value={data.cortesConDiferencia} />
+            )}
             <MetricCard label="Saldo en caja fuerte" value={formatCurrency(data.totalSafeBalance)} />
           </div>
 
@@ -164,13 +171,13 @@ export default function DashboardPage() {
                     <th className="px-4 py-3">Sucursal</th>
                     <th className="px-4 py-3">Fecha</th>
                     <th className="px-4 py-3 text-right">Ventas</th>
-                    <th className="px-4 py-3 text-right">Diferencia</th>
+                    {data.canSeeDifference !== false && <th className="px-4 py-3 text-right">Diferencia</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {data.recentCuts.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="px-4 py-6 text-center text-outline">
+                      <td colSpan={data.canSeeDifference !== false ? 5 : 4} className="px-4 py-6 text-center text-outline">
                         Sin cortes en este periodo.
                       </td>
                     </tr>
@@ -183,15 +190,17 @@ export default function DashboardPage() {
                       <td className="px-4 py-3 text-right">
                         {c.totalSales != null ? formatCurrency(c.totalSales) : "—"}
                       </td>
-                      <td
-                        className={`px-4 py-3 text-right font-semibold ${
-                          c.difference != null && Math.abs(c.difference) > 10
-                            ? "text-error"
-                            : "text-on-surface-variant"
-                        }`}
-                      >
-                        {c.difference != null ? formatCurrency(c.difference) : "—"}
-                      </td>
+                      {data.canSeeDifference !== false && (
+                        <td
+                          className={`px-4 py-3 text-right font-semibold ${
+                            c.difference != null && Math.abs(c.difference) > 10
+                              ? "text-error"
+                              : "text-on-surface-variant"
+                          }`}
+                        >
+                          {c.difference != null ? formatCurrency(c.difference) : "—"}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

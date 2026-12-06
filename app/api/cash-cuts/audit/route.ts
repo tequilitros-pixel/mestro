@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserWithAnyModuleAccess, getAccessibleBranchIds } from "@/lib/auth";
 import { addDaysToDateOnly, businessDayStart } from "@/lib/dateOnly";
-import { getCashCutScope, withCashCutReadScope } from "@/lib/cash-cuts/access";
+import { getCashCutScope, redactDifferenceAuditEntry, withCashCutReadScope } from "@/lib/cash-cuts/access";
 
 export async function GET(req: NextRequest) {
   const user = await getCurrentUserWithAnyModuleAccess(["/cash-cuts/audit"]);
@@ -61,17 +61,22 @@ export async function GET(req: NextRequest) {
   });
 
   return NextResponse.json(
-    entries.map((e) => ({
-      id: e.id,
-      cashCutId: e.cashCutId,
-      cashCutCode: e.cashCut.code,
-      branch: e.cashCut.branch.name,
-      action: e.action,
-      field: e.field,
-      oldValue: e.oldValue,
-      newValue: e.newValue,
-      user: e.user.name,
-      createdAt: e.createdAt,
-    })),
+    entries.map((e) => {
+      // Corte ciego: el asiento de cierre incrusta la diferencia en
+      // newValue ("diferencia: -50"); para no ADMIN se oculta.
+      const visible = redactDifferenceAuditEntry(e, user.role);
+      return {
+        id: e.id,
+        cashCutId: e.cashCutId,
+        cashCutCode: e.cashCut.code,
+        branch: e.cashCut.branch.name,
+        action: e.action,
+        field: e.field,
+        oldValue: visible.oldValue,
+        newValue: visible.newValue,
+        user: e.user.name,
+        createdAt: e.createdAt,
+      };
+    }),
   );
 }

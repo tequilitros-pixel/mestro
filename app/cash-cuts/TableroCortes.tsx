@@ -101,11 +101,14 @@ export default function TableroCortes({
   branches,
   canCreate,
   canArchive,
+  canSeeDifference,
   currentWeek,
 }: {
   branches: Branch[];
   canCreate: boolean;
   canArchive: boolean;
+  /** Corte ciego: solo ADMIN ve diferencias (la API ya las manda en null a los demás). */
+  canSeeDifference: boolean;
   currentWeek: { startDate: string; endDate: string };
 }) {
   const [status, setStatus] = useState("");
@@ -246,8 +249,8 @@ export default function TableroCortes({
         <MetricCard label="Cortes abiertos" value={String(indicadores.abiertos)} />
         <MetricCard label="Cerrados del periodo" value={String(indicadores.cerrados)} />
         <MetricCard label="Venta total" value={money(indicadores.venta)} />
-        <MetricCard label="Diferencias detectadas" value={String(indicadores.diferencias)} />
-        <MetricCard label="Pendientes de revisión" value={String(indicadores.porRevisar)} />
+        {canSeeDifference && <MetricCard label="Diferencias detectadas" value={String(indicadores.diferencias)} />}
+        {canSeeDifference && <MetricCard label="Pendientes de revisión" value={String(indicadores.porRevisar)} />}
       </div>
 
       <FilterBar className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
@@ -324,7 +327,7 @@ export default function TableroCortes({
                   <SortableHeader sort={orden} onSort={ordenarPor}>Apertura</SortableHeader>
                   <SortableHeader sort={orden} onSort={ordenarPor}>Cierre</SortableHeader>
                   <SortableHeader campo="totalSales" sort={orden} onSort={ordenarPor} className="text-right">Venta</SortableHeader>
-                  <SortableHeader campo="difference" sort={orden} onSort={ordenarPor} className="text-right">Diferencia</SortableHeader>
+                  {canSeeDifference && <SortableHeader campo="difference" sort={orden} onSort={ordenarPor} className="text-right">Diferencia</SortableHeader>}
                   <SortableHeader sort={orden} onSort={ordenarPor}>Estado</SortableHeader>
                   <SortableHeader sort={orden} onSort={ordenarPor}>Acción</SortableHeader>
                 </tr>
@@ -341,9 +344,11 @@ export default function TableroCortes({
                       <td className="px-3 py-2 text-on-surface-variant">{hora(c.openedAt)}</td>
                       <td className="px-3 py-2 text-on-surface-variant">{hora(c.closedAt)}</td>
                       <td className="px-3 py-2 text-right font-semibold text-on-surface">{money(c.totalSales)}</td>
-                      <td className={`px-3 py-2 text-right font-semibold ${colorDiferencia(c.difference)}`}>
-                        {c.difference === null ? "—" : `${c.difference > 0 ? "+" : ""}${money(c.difference)}`}
-                      </td>
+                      {canSeeDifference && (
+                        <td className={`px-3 py-2 text-right font-semibold ${colorDiferencia(c.difference)}`}>
+                          {c.difference === null ? "—" : `${c.difference > 0 ? "+" : ""}${money(c.difference)}`}
+                        </td>
+                      )}
                       <td className="px-3 py-2"><StatusBadge tone={e.tono}>{e.texto}</StatusBadge></td>
                       <td className="px-3 py-2">
                         <Link href={`/cash-cuts/daily/${c.id}`} className="font-semibold text-on-surface underline-offset-2 hover:underline">
@@ -384,12 +389,14 @@ export default function TableroCortes({
                       <p className="text-xs text-on-surface-variant">Venta</p>
                       <p className="text-base font-bold text-on-surface">{money(c.totalSales)}</p>
                     </div>
-                    <div className="text-right">
-                      <p className="text-xs text-on-surface-variant">Diferencia</p>
-                      <p className={`text-base font-bold ${colorDiferencia(c.difference)}`}>
-                        {c.difference === null ? "—" : `${c.difference > 0 ? "+" : ""}${money(c.difference)}`}
-                      </p>
-                    </div>
+                    {canSeeDifference && (
+                      <div className="text-right">
+                        <p className="text-xs text-on-surface-variant">Diferencia</p>
+                        <p className={`text-base font-bold ${colorDiferencia(c.difference)}`}>
+                          {c.difference === null ? "—" : `${c.difference > 0 ? "+" : ""}${money(c.difference)}`}
+                        </p>
+                      </div>
+                    )}
                   </div>
                   <Link href={`/cash-cuts/daily/${c.id}`}
                     className="mt-4 flex min-h-11 items-center justify-center rounded-lg border border-outline-variant text-sm font-semibold text-on-surface transition hover:bg-surface-container">

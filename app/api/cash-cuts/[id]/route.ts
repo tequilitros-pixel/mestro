@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { canWriteCashCut, getCashCutScope, withCashCutReadScope, withCashCutScope } from "@/lib/cash-cuts/access";
+import { canSeeCashExpected, canWriteCashCut, getCashCutScope, redactCutForRole, withCashCutReadScope, withCashCutScope } from "@/lib/cash-cuts/access";
 
 const ROLES_QUE_PUEDEN_EDITAR = ["ADMIN", "GERENTE", "ENCARGADO"];
 
@@ -87,9 +87,17 @@ export async function GET(
     return NextResponse.json({ error: "Corte no encontrado" }, { status: 404 });
   }
 
+  /*
+   * Corte ciego: solo ADMIN recibe cashExpected/difference. Para el
+   * resto van en null y `canSeeExpected` le dice a la pagina si debe
+   * renderizarlos (el booleano no revela ningun monto).
+   */
+  const visibleCut = redactCutForRole(cashCut, scope.user.role);
+
   return NextResponse.json({
-    ...cashCut,
-    evidences: cashCut.evidences.map((evidence) => ({
+    ...visibleCut,
+    canSeeExpected: canSeeCashExpected(scope.user.role),
+    evidences: visibleCut.evidences.map((evidence) => ({
       ...evidence,
       url: evidence.url.startsWith("http")
         ? evidence.url
@@ -164,7 +172,7 @@ export async function PATCH(
   }
 
   if (Object.keys(data).length === 0) {
-    return NextResponse.json(existing);
+    return NextResponse.json(redactCutForRole(existing, user.role));
   }
 
   const updated = await prisma.cashCut.update({
@@ -178,5 +186,5 @@ export async function PATCH(
     },
   });
 
-  return NextResponse.json(updated);
+  return NextResponse.json(redactCutForRole(updated, user.role));
 }
