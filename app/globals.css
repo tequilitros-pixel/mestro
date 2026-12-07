@@ -251,6 +251,20 @@ body {
 .main-module-menu > summary::-webkit-details-marker { display: none; }
 .main-module-menu:not([open]) > div { display: none; }
 .module-sidebar { position: sticky; top: 3.5rem; height: calc(100vh - 3.5rem); }
+
+/*
+ * Modo expandido de cobro del punto de venta: PosSellClient pone la
+ * clase `pos-expanded` en <body> y la quita al salir o desmontarse.
+ * Mientras está activa se oculta todo el chrome del AppShell para que
+ * la pantalla de venta use el viewport completo; fuera del modo, la
+ * navegación vuelve a estar exactamente como siempre.
+ */
+body.pos-expanded .app-shell-header,
+body.pos-expanded .module-sidebar,
+body.pos-expanded .module-nav-mobile-bar,
+body.pos-expanded .main-nav-toggle {
+  display: none;
+}
 .module-drawer { animation: module-drawer-in 180ms cubic-bezier(.2,.8,.2,1) both; transform-origin: left center; }
 @keyframes module-drawer-in { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: translateX(0); } }
 

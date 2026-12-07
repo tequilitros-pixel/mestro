@@ -67,7 +67,7 @@ export default function ModuleNavigation({
 
   return (
     <>
-      <div className="border-b border-outline-variant bg-surface-container-low px-3 py-2 md:hidden">
+      <div className="module-nav-mobile-bar border-b border-outline-variant bg-surface-container-low px-3 py-2 md:hidden">
         <button
           type="button"
           onClick={() => setMobileOpen(true)}

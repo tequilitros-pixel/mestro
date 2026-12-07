@@ -15,7 +15,15 @@ import {
   ReceiptIcon,
   ChartLineIcon,
   ClockIcon,
+  MaximizeIcon,
+  MinimizeIcon,
 } from "@/components/ui/icons";
+import {
+  POS_EXPANDED_BODY_CLASS,
+  POS_EXPANDED_STORAGE_KEY,
+  parseExpandedPreference,
+  serializeExpandedPreference,
+} from "@/lib/pos/expandedMode";
 import { getCashierProductVisual } from "@/lib/pos/cashierProductVisual";
 import { useToast } from "@/components/ui/Toast";
 import { enqueueOperation } from "@/lib/offline/queue";
@@ -192,7 +200,31 @@ export default function PosSellClient({
   const [pendingCustomerName, setPendingCustomerName] = useState("");
   const [pendingCustomerNotes, setPendingCustomerNotes] = useState("");
   const [pendingCustomerPhone, setPendingCustomerPhone] = useState("");
+  // Modo expandido de cobro: oculta todo lo que no es cobrar (ver
+  // lib/pos/expandedMode.ts). La preferencia vive en el dispositivo
+  // para que la tableta de un evento quede expandida entre sesiones.
+  const [expanded, setExpanded] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      parseExpandedPreference(localStorage.getItem(POS_EXPANDED_STORAGE_KEY)),
+  );
   const { showToast } = useToast();
+
+  useEffect(() => {
+    localStorage.setItem(
+      POS_EXPANDED_STORAGE_KEY,
+      serializeExpandedPreference(expanded),
+    );
+    // El chrome del sistema (encabezado, barra lateral, botón de
+    // módulos) vive en el AppShell, fuera de este componente: se
+    // coordina con una clase en <body> que globals.css interpreta.
+    // Al desmontar (p. ej. ir a Mesas o Cuentas pendientes) la clase
+    // se quita y esas pantallas vuelven a verse como siempre.
+    document.body.classList.toggle(POS_EXPANDED_BODY_CLASS, expanded);
+    return () => {
+      document.body.classList.remove(POS_EXPANDED_BODY_CLASS);
+    };
+  }, [expanded]);
 
   useEffect(() => {
     let cancelled = false;
@@ -431,14 +463,33 @@ export default function PosSellClient({
   }
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] flex-col lg:flex-row">
+    <div className={`flex flex-col lg:flex-row ${expanded ? "h-dvh" : "h-[calc(100vh-4rem)]"}`}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-b border-outline-variant lg:border-b-0 lg:border-r">
         <div className="flex shrink-0 flex-col gap-2 border-b border-outline-variant px-3 py-2">
           <div className="flex items-center gap-2">
             <CashRegisterIcon className="h-5 w-5 text-primary" />
             <h1 className="text-lg font-bold text-on-surface">{title}</h1>
+            <button
+              type="button"
+              onClick={() => setExpanded((value) => !value)}
+              aria-pressed={expanded}
+              className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-outline-variant px-3 py-2 text-sm font-semibold text-on-surface-variant transition hover:border-primary hover:text-on-surface"
+            >
+              {expanded ? (
+                <>
+                  <MinimizeIcon className="h-4 w-4" />
+                  Reducir
+                </>
+              ) : (
+                <>
+                  <MaximizeIcon className="h-4 w-4" />
+                  Expandir
+                </>
+              )}
+            </button>
           </div>
 
+          {!expanded && (
           <div aria-label="Acciones del punto de venta" className="flex items-center gap-1.5 overflow-x-auto pb-1 [&>a]:shrink-0 [&>a]:whitespace-nowrap [&>a]:px-2 [&>a]:py-1.5 [&>a]:text-xs [&>select]:shrink-0">
             <select
               aria-label="Sucursal de venta"
@@ -516,19 +567,44 @@ export default function PosSellClient({
               Corte de caja
             </Link>
           </div>
+          )}
         </div>
 
-        {branchLockMessage && (
-          <p role="status" className="border-b border-outline-variant bg-surface-container px-4 py-3 text-sm text-on-surface-variant">
-            {branchLockMessage}
-          </p>
-        )}
-        {hasOpenCut && branch?.openEventName && (
-          <p role="status" className="mx-3 mt-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-semibold text-on-surface">
-            Ventas del evento: {branch.openEventName}. Los consumos de recetas se registran en este evento, no en el inventario de {branch.name}.
-          </p>
-        )}
-        {!hasOpenCut && branch && (
+        {branchLockMessage &&
+          (expanded ? (
+            <p role="status" className="truncate border-b border-outline-variant bg-surface-container px-3 py-1.5 text-xs text-on-surface-variant" title={branchLockMessage}>
+              {branchLockMessage}
+            </p>
+          ) : (
+            <p role="status" className="border-b border-outline-variant bg-surface-container px-4 py-3 text-sm text-on-surface-variant">
+              {branchLockMessage}
+            </p>
+          ))}
+        {hasOpenCut && branch?.openEventName &&
+          (expanded ? (
+            <p role="status" className="truncate px-3 pt-2 text-xs font-semibold text-on-surface">
+              Evento: {branch.openEventName} · {branch.name}
+            </p>
+          ) : (
+            <p role="status" className="mx-3 mt-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-semibold text-on-surface">
+              Ventas del evento: {branch.openEventName}. Los consumos de recetas se registran en este evento, no en el inventario de {branch.name}.
+            </p>
+          ))}
+        {!hasOpenCut && branch &&
+          (expanded ? (
+            <div className="mx-3 mt-2 flex items-center gap-2 rounded-lg border border-secondary/30 bg-secondary/10 px-3 py-2">
+              <AlertIcon className="h-4 w-4 shrink-0 text-secondary" />
+              <p className="flex-1 text-xs font-semibold text-on-surface">
+                Sin corte abierto en {branch.name}.
+              </p>
+              <Link
+                href="/cash-cuts/daily/new"
+                className="shrink-0 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-on-primary transition hover:scale-[1.04]"
+              >
+                Abrir corte
+              </Link>
+            </div>
+          ) : (
           <div className="mx-4 mt-4 flex items-center gap-3 rounded-xl border border-secondary/30 bg-secondary/10 p-4">
             <AlertIcon className="h-5 w-5 shrink-0 text-secondary" />
             <div className="flex-1">
@@ -546,7 +622,7 @@ export default function PosSellClient({
               Abrir corte
             </Link>
           </div>
-        )}
+          ))}
 
         {loadError && (
           <div className="mx-4 mt-4 rounded-xl border border-error/30 bg-error/10 p-4 text-sm text-error">
@@ -560,7 +636,9 @@ export default function PosSellClient({
               <button
                 key={cat.id}
                 onClick={() => setActiveCategoryId(cat.id)}
-                className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                className={`shrink-0 rounded-full font-semibold transition ${
+                  expanded ? "px-3.5 py-2 text-sm" : "px-3 py-1.5 text-xs"
+                } ${
                   activeCategoryId === cat.id
                     ? "bg-primary text-on-primary"
                     : "bg-surface-container text-on-surface-variant hover:text-on-surface"
@@ -591,7 +669,7 @@ export default function PosSellClient({
           )}
 
           {activeCategory && (
-            <div className="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,6.25rem),1fr))] gap-2">
+            <div className={`grid auto-rows-fr gap-2 ${expanded ? "grid-cols-[repeat(auto-fill,minmax(min(100%,8.5rem),1fr))]" : "grid-cols-[repeat(auto-fill,minmax(min(100%,6.25rem),1fr))]"}`}>
               {activeCategory.products.map((product) => (
                 <button
                   key={product.id}
@@ -601,9 +679,9 @@ export default function PosSellClient({
                   {(() => {
                     const visual = getCashierProductVisual(activeCategory.name, product.name, product.icon);
                     return (
-                      <div aria-hidden="true" className="relative grid h-14 w-full place-items-center overflow-hidden bg-surface-container">
+                      <div aria-hidden="true" className={`relative grid w-full place-items-center overflow-hidden bg-surface-container ${expanded ? "h-20" : "h-14"}`}>
                         <span
-                          className="grid size-7 place-items-center rounded-md text-xs font-bold text-on-surface"
+                          className={`grid place-items-center rounded-md font-bold text-on-surface ${expanded ? "size-9 text-sm" : "size-7 text-xs"}`}
                           style={visual.type === "color" ? { border: `1px solid ${visual.hex}` } : undefined}
                         >
                           {product.name.slice(0, 1).toUpperCase()}
@@ -623,10 +701,10 @@ export default function PosSellClient({
                     );
                   })()}
                   <div className="flex flex-1 flex-col items-start justify-between gap-0.5 px-2 py-1.5">
-                    <span className="break-words text-xs font-semibold leading-tight text-on-surface">
+                    <span className={`break-words font-semibold leading-tight text-on-surface ${expanded ? "text-sm" : "text-xs"}`}>
                       {product.name}
                     </span>
-                    <span className="text-[11px] leading-tight text-on-surface-variant">
+                    <span className={`leading-tight text-on-surface-variant ${expanded ? "text-xs" : "text-[11px]"}`}>
                       {product.variants.filter((v) => v.active).length > 1
                         ? "Varias opciones"
                         : formatCurrency(product.variants[0]?.price ?? 0)}
@@ -638,10 +716,10 @@ export default function PosSellClient({
           )}
         </div>
 
-        <div className="border-t border-outline-variant p-4">
+        <div className={`border-t border-outline-variant ${expanded ? "p-3" : "p-4"}`}>
           <button
             onClick={() => setShowKeypad(true)}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-outline-variant py-3 text-sm font-semibold text-on-surface-variant transition hover:border-primary hover:text-on-surface"
+            className={`flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-outline-variant text-sm font-semibold text-on-surface-variant transition hover:border-primary hover:text-on-surface ${expanded ? "py-2" : "py-3"}`}
           >
             <PlusIcon className="h-4 w-4" />
             Cobro personalizado
@@ -649,7 +727,7 @@ export default function PosSellClient({
         </div>
       </div>
 
-      <div className="flex min-h-0 w-full flex-col lg:w-72 lg:shrink-0 xl:w-80">
+      <div className={`flex min-h-0 w-full flex-col lg:shrink-0 ${expanded ? "lg:w-80 xl:w-96" : "lg:w-72 xl:w-80"}`}>
         <div className="flex items-center justify-between border-b border-outline-variant p-4">
           <h2 className="text-sm font-bold uppercase tracking-wide text-on-surface-variant">
             Carrito
@@ -664,6 +742,7 @@ export default function PosSellClient({
           )}
         </div>
 
+        {!expanded && (
         <div className="space-y-2 border-b border-outline-variant p-4">
           <label className="flex items-center gap-2 text-sm font-semibold text-on-surface">
             <input
@@ -693,6 +772,7 @@ export default function PosSellClient({
             </select>
           )}
         </div>
+        )}
 
         <div className="flex-1 overflow-y-auto p-4">
           {cart.length === 0 && (
@@ -784,7 +864,7 @@ export default function PosSellClient({
                     )}
                   </div>
 
-                  {!line.isCustom && (
+                  {!line.isCustom && !expanded && (
                     <div className="mt-1.5 flex items-center gap-3">
                       <button
                         onClick={() => {
@@ -819,6 +899,7 @@ export default function PosSellClient({
         </div>
 
         <div className="space-y-3 border-t border-outline-variant p-4">
+          {(!expanded || clampedDiscount > 0) && (
           <button
             onClick={() => setShowDiscount(true)}
             className="w-full text-left text-xs font-semibold text-primary hover:underline"
@@ -827,6 +908,7 @@ export default function PosSellClient({
               ? `Descuento aplicado: −${formatCurrency(clampedDiscount)}`
               : "Aplicar descuento"}
           </button>
+          )}
 
           <div className="space-y-1 text-sm">
             <div className="flex justify-between text-on-surface-variant">
@@ -839,7 +921,7 @@ export default function PosSellClient({
                 <span>−{formatCurrency(clampedDiscount)}</span>
               </div>
             )}
-            <div className="flex justify-between text-lg font-bold text-on-surface">
+            <div className={`flex justify-between font-bold text-on-surface ${expanded ? "text-2xl" : "text-lg"}`}>
               <span>Total</span>
               <span>{formatCurrency(total)}</span>
             </div>
@@ -848,7 +930,7 @@ export default function PosSellClient({
           <button
             disabled={cart.length === 0 || !hasOpenCut || (employeeMode && !employeeBuyerId)}
             onClick={() => setShowPayment(true)}
-            className="w-full rounded-xl bg-primary py-3 text-sm font-bold text-on-primary transition duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+            className={`w-full rounded-xl bg-primary font-bold text-on-primary transition duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 ${expanded ? "py-4 text-base" : "py-3 text-sm"}`}
           >
             Cobrar {cart.length > 0 ? formatCurrency(total) : ""}
           </button>
