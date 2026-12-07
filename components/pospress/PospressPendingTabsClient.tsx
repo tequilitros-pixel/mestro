@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import {
   AlertIcon,
   CheckIcon,
@@ -16,7 +16,8 @@ import {
   UsersIcon,
 } from "@/components/ui/icons";
 import { getProductVisual } from "@/lib/pos/productVisual";
-import { enqueueOperation } from "@/lib/offline/queue";
+import { enqueueOperation, listOperations } from "@/lib/offline/queue";
+import { saleReconciliation } from "@/lib/offline/saleReconciliation";
 import {
   listLocalPendingTabs,
   saveLocalPendingTab,
@@ -27,6 +28,9 @@ import {
   type PendingTabStatus,
 } from "@/lib/offline/pending-tabs";
 import PostSaleModal from "@/components/pos/PostSaleModal";
+import { reportTabAuditEvent } from "@/lib/offline/tab-audit";
+import { catalogPriceMap, findPriceDifferences, type PriceDifference } from "@/lib/pos/priceDifferences";
+import ReasonPromptModal from "@/components/pospress/ReasonPromptModal";
 import type { ReceiptData } from "@/components/pos/ReceiptTicket";
 
 type Variant = { id: string; name: string; price: number; active: boolean };
@@ -94,6 +98,38 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
   const [newCustomerNotes, setNewCustomerNotes] = useState("");
   const [newCustomerPhone, setNewCustomerPhone] = useState("");
   const [completedReceipt, setCompletedReceipt] = useState<ReceiptData | null>(null);
+  const [cancelReasonOpen, setCancelReasonOpen] = useState(false);
+  const [lineRemoval, setLineRemoval] = useState<PendingTabLine | null>(null);
+
+  // H5: una cuenta cobrada offline NO se marca PAGADA hasta que el
+  // servidor confirma la venta. Mientras tanto queda EN_CONCILIACION,
+  // visible, y si el servidor la rechaza (p. ej. el corte ya cerró) se
+  // muestra el motivo en la propia cuenta.
+  const reconcileTabs = useCallback(async () => {
+    const current = await listLocalPendingTabs(branchId);
+    const awaiting = current.filter((t) => t.status === "EN_CONCILIACION" && t.saleId);
+    if (!awaiting.length) { setTabs(current); return; }
+    const operations = await listOperations().catch(() => []);
+    let changed = false;
+    for (const tab of awaiting) {
+      const operation = operations.find((op) => op.id === tab.saleId);
+      const decision = saleReconciliation(operation?.status);
+      if (decision === "confirmed") {
+        await saveLocalPendingTab({ ...tab, status: "PAGADA", paidAt: new Date().toISOString(), syncError: null });
+        changed = true;
+      } else if (decision === "failed") {
+        const syncError = operation?.lastError ?? "El servidor no confirmó el cobro. Revisa el historial de ventas antes de reintentar.";
+        if (tab.syncError !== syncError) {
+          await saveLocalPendingTab({ ...tab, syncError });
+          changed = true;
+        }
+      } else if (decision === "released") {
+        await saveLocalPendingTab({ ...tab, status: "PENDIENTE", saleId: null, saleCode: null, paymentMethod: null, syncError: null });
+        changed = true;
+      }
+    }
+    setTabs(changed ? await listLocalPendingTabs(branchId) : current);
+  }, [branchId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -164,13 +200,21 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
     };
     window.addEventListener("maestro:pending-tabs-changed", changed);
 
+    const reconciled = () => { void reconcileTabs(); };
+    window.addEventListener("maestro:sync-finished", reconciled);
+    window.addEventListener("maestro:queue-changed", reconciled);
+    const initialReconcile = setTimeout(reconciled, 0);
+
     return () => {
       cancelled = true;
+      clearTimeout(initialReconcile);
       window.removeEventListener("online", online);
       window.removeEventListener("offline", offline);
       window.removeEventListener("maestro:pending-tabs-changed", changed);
+      window.removeEventListener("maestro:sync-finished", reconciled);
+      window.removeEventListener("maestro:queue-changed", reconciled);
     };
-  }, [initialBranchId, branchId]);
+  }, [initialBranchId, branchId, reconcileTabs]);
 
   useEffect(() => {
     let cancelled = false;
@@ -193,7 +237,8 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
   const filteredTabs = useMemo(() => {
     return tabs.filter((t) => {
       if (t.branchId !== branchId) return false;
-      if (filterStatus !== "ALL" && t.status !== filterStatus) return false;
+      if (filterStatus === "PENDIENTE" && t.status !== "PENDIENTE" && t.status !== "EN_CONCILIACION") return false;
+      if (filterStatus === "PAGADA" && t.status !== "PAGADA") return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const matchesName = t.customerName.toLowerCase().includes(q);
@@ -207,9 +252,9 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
   }, [tabs, branchId, filterStatus, searchQuery]);
 
   // Métricas
-  const pendingCount = tabs.filter((t) => t.branchId === branchId && t.status === "PENDIENTE").length;
+  const pendingCount = tabs.filter((t) => t.branchId === branchId && (t.status === "PENDIENTE" || t.status === "EN_CONCILIACION")).length;
   const totalPendingAmount = tabs
-    .filter((t) => t.branchId === branchId && t.status === "PENDIENTE")
+    .filter((t) => t.branchId === branchId && (t.status === "PENDIENTE" || t.status === "EN_CONCILIACION"))
     .reduce((sum, t) => sum + t.total, 0);
   const paidCount = tabs.filter((t) => t.branchId === branchId && t.status === "PAGADA").length;
 
@@ -277,6 +322,10 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
   async function changeLineQuantity(line: PendingTabLine, delta: number) {
     if (!activeTab || activeTab.status !== "PENDIENTE") return;
 
+    // Quitar productos de una cuenta abierta exige motivo y deja
+    // registro auditable (H6): primero se pide el motivo.
+    if (delta < 0) { setLineRemoval(line); return; }
+
     const lines = activeTab.lines
       .map((item) => (item.key === line.key ? { ...item, quantity: item.quantity + delta } : item))
       .filter((item) => item.quantity > 0);
@@ -285,18 +334,41 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
     await refreshTabs();
   }
 
-  async function cancelTab() {
-    if (!activeTab) return;
-    if (
-      !window.confirm(
-        `¿Eliminar la cuenta pendiente de ${activeTab.customerName}? Esta acción no se puede deshacer.`,
-      )
-    )
-      return;
+  async function applyLineRemoval(reason: string) {
+    if (!activeTab || !lineRemoval) return;
+    const removedUnits = Math.min(1, lineRemoval.quantity);
+    await reportTabAuditEvent({
+      eventId: crypto.randomUUID(),
+      kind: "LINE_REMOVED",
+      branchId: activeTab.branchId,
+      label: activeTab.customerName,
+      reason,
+      lines: [{ name: lineRemoval.variantName !== "Único" ? `${lineRemoval.productName} (${lineRemoval.variantName})` : lineRemoval.productName, quantity: removedUnits, unitPrice: lineRemoval.unitPrice }],
+      total: lineRemoval.unitPrice * removedUnits,
+    });
+    const lines = activeTab.lines
+      .map((item) => (item.key === lineRemoval.key ? { ...item, quantity: item.quantity - removedUnits } : item))
+      .filter((item) => item.quantity > 0);
+    await saveLocalPendingTab({ ...activeTab, lines });
+    await refreshTabs();
+    setLineRemoval(null);
+  }
 
+  async function applyCancelTab(reason: string) {
+    if (!activeTab) return;
+    await reportTabAuditEvent({
+      eventId: crypto.randomUUID(),
+      kind: "TAB_DELETED_UNPAID",
+      branchId: activeTab.branchId,
+      label: activeTab.customerName,
+      reason,
+      lines: activeTab.lines.map((line) => ({ name: line.variantName !== "Único" ? `${line.productName} (${line.variantName})` : line.productName, quantity: line.quantity, unitPrice: line.unitPrice })),
+      total: activeTab.total,
+    });
     await deleteLocalPendingTab(activeTab.id);
     await refreshTabs();
     setSelectedTabId(null);
+    setCancelReasonOpen(false);
   }
 
   return (
@@ -494,7 +566,7 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
               {filteredTabs.map((tab) => {
                 const isSelected = selectedTabId === tab.id;
-                const isPending = tab.status === "PENDIENTE";
+                const isPending = tab.status === "PENDIENTE" || tab.status === "EN_CONCILIACION";
                 const totalItems = tab.lines.reduce((sum, l) => sum + l.quantity, 0);
 
                 return (
@@ -521,7 +593,7 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
                               : "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
                           }`}
                         >
-                          {isPending ? "PENDIENTE" : "COBRADA"}
+                          {tab.status === "PENDIENTE" ? "PENDIENTE" : tab.status === "EN_CONCILIACION" ? "POR CONCILIAR" : "COBRADA"}
                         </span>
                       </div>
 
@@ -577,12 +649,12 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
                 <div>
                   <span
                     className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                      activeTab.status === "PENDIENTE"
-                        ? "bg-amber-500/20 text-amber-600 dark:text-amber-400"
-                        : "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
+                      activeTab.status === "PAGADA"
+                        ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
+                        : "bg-amber-500/20 text-amber-600 dark:text-amber-400"
                     }`}
                   >
-                    {activeTab.status}
+                    {activeTab.status === "EN_CONCILIACION" ? "POR CONCILIAR" : activeTab.status}
                   </span>
                   <h2 className="mt-1 text-xl font-bold text-on-surface">{activeTab.customerName}</h2>
                   <p className="text-xs text-on-surface-variant">
@@ -599,9 +671,9 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
                 <div className="flex items-center gap-1">
                   {activeTab.status === "PENDIENTE" && (
                     <button
-                      onClick={() => void cancelTab()}
+                      onClick={() => setCancelReasonOpen(true)}
                       className="rounded-lg p-2 text-on-surface-variant hover:bg-error/10 hover:text-error"
-                      title="Eliminar cuenta pendiente"
+                      title="Eliminar cuenta pendiente (requiere motivo)"
                     >
                       <TrashIcon className="h-4 w-4" />
                     </button>
@@ -676,7 +748,7 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
               <div className="border-t border-outline-variant pt-3">
                 <div className="flex justify-between text-xl font-bold text-on-surface">
                   <span>Total</span>
-                  <span className={activeTab.status === "PENDIENTE" ? "text-amber-500" : "text-emerald-500"}>
+                  <span className={activeTab.status === "PAGADA" ? "text-emerald-500" : "text-amber-500"}>
                     {currency(activeTab.total)}
                   </span>
                 </div>
@@ -690,6 +762,18 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
                     <CashRegisterIcon className="h-4 w-4" />
                     Cobrar cuenta ({currency(activeTab.total)})
                   </button>
+                ) : activeTab.status === "EN_CONCILIACION" ? (
+                  <div className="mt-3 rounded-xl bg-secondary/10 p-3 text-center text-xs text-secondary">
+                    <p className="font-bold">Cobro enviado: pendiente de confirmación del servidor</p>
+                    <p className="mt-0.5">
+                      La cuenta NO se marca cobrada hasta que el servidor confirme la venta. Se actualiza sola al sincronizar.
+                    </p>
+                    {activeTab.syncError && (
+                      <p className="mt-2 rounded-lg bg-error/10 p-2 font-semibold text-error">
+                        Último intento: {activeTab.syncError}
+                      </p>
+                    )}
+                  </div>
                 ) : (
                   <div className="mt-3 rounded-xl bg-emerald-500/10 p-3 text-center text-xs text-emerald-600 dark:text-emerald-400">
                     <p className="font-bold">Cuenta cobrada y liquidada</p>
@@ -908,14 +992,27 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
           isOnline={isOnline}
           onClose={() => setPaymentOpen(false)}
           onSuccess={async (receipt) => {
-            const updated: PendingTab = {
-              ...activeTab,
-              status: "PAGADA",
-              paidAt: new Date().toISOString(),
-              paymentMethod: receipt.payments[0]?.method ?? "EFECTIVO",
-              saleId: receipt.saleId,
-              saleCode: receipt.saleCode,
-            };
+            // H5: si el cobro se encoló offline, la cuenta queda
+            // EN_CONCILIACION y solo pasa a PAGADA cuando el servidor
+            // confirma la venta (ver reconcileTabs).
+            const updated: PendingTab = receipt.isOffline
+              ? {
+                  ...activeTab,
+                  status: "EN_CONCILIACION",
+                  paymentMethod: receipt.payments[0]?.method ?? "EFECTIVO",
+                  saleId: receipt.saleId,
+                  saleCode: receipt.saleCode,
+                  syncError: null,
+                }
+              : {
+                  ...activeTab,
+                  status: "PAGADA",
+                  paidAt: new Date().toISOString(),
+                  paymentMethod: receipt.payments[0]?.method ?? "EFECTIVO",
+                  saleId: receipt.saleId,
+                  saleCode: receipt.saleCode,
+                  syncError: null,
+                };
             await saveLocalPendingTab(updated);
             await refreshTabs();
             setPaymentOpen(false);
@@ -927,6 +1024,25 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
       {/* Post-Payment Modal (Square-style print ticket & Resend receipt email) */}
       {completedReceipt && (
         <PostSaleModal receipt={completedReceipt} onClose={() => setCompletedReceipt(null)} />
+      )}
+
+      {cancelReasonOpen && activeTab && (
+        <ReasonPromptModal
+          title={`Eliminar la cuenta de ${activeTab.customerName}`}
+          description="La cuenta se eliminará de este dispositivo sin cobrarse. El motivo y el detalle quedan registrados para auditoría."
+          confirmLabel="Eliminar cuenta"
+          onCancel={() => setCancelReasonOpen(false)}
+          onConfirm={applyCancelTab}
+        />
+      )}
+      {lineRemoval && activeTab && (
+        <ReasonPromptModal
+          title="Quitar producto de la cuenta"
+          description={`Se quitará 1 × ${lineRemoval.productName} de la cuenta de ${activeTab.customerName}. El retiro queda registrado para auditoría.`}
+          confirmLabel="Quitar producto"
+          onCancel={() => setLineRemoval(null)}
+          onConfirm={applyLineRemoval}
+        />
       )}
     </main>
   );
@@ -954,13 +1070,54 @@ function PendingTabPaymentModal({
   const [error, setError] = useState<string | null>(null);
   const [operationId] = useState(() => crypto.randomUUID());
   const [createdAt] = useState(() => new Date().toISOString());
+  const [priceDiffs, setPriceDiffs] = useState<PriceDifference[] | null>(null);
+  const [currentPrices, setCurrentPrices] = useState<Map<string, number> | null>(null);
+  const [confirmedTotal, setConfirmedTotal] = useState<number | null>(null);
+  const effectiveTotal = confirmedTotal ?? tab.total;
 
   const numAmount = Number(amount) || 0;
   const numCashReceived = Number(cashReceived) || 0;
   const change = method === "EFECTIVO" ? Math.max(0, numCashReceived - numAmount) : 0;
 
+  // H3: antes de cobrar se comparan los precios guardados en la cuenta
+  // contra el catálogo vigente. Si cambiaron, el cajero lo ve y confirma
+  // cobrar con el precio vigente en vez de que el cobro truene al cierre.
+  async function checkPriceChanges(): Promise<boolean> {
+    if (priceDiffs !== null || !navigator.onLine) return true;
+    try {
+      const response = await fetch("/api/pos/products");
+      if (!response.ok) return true;
+      const categories = (await response.json()) as Parameters<typeof catalogPriceMap>[0];
+      const prices = catalogPriceMap(categories);
+      const diffs = findPriceDifferences(
+        tab.lines.map((line) => ({
+          variantId: line.variantId,
+          name: line.variantName !== "Único" ? `${line.productName} (${line.variantName})` : line.productName,
+          unitPrice: line.unitPrice,
+        })),
+        prices,
+      );
+      setPriceDiffs(diffs);
+      if (diffs.length > 0) {
+        const newTotal = tab.lines.reduce(
+          (sum, line) => sum + (prices.get(line.variantId) ?? line.unitPrice) * line.quantity,
+          0,
+        );
+        setCurrentPrices(prices);
+        setConfirmedTotal(newTotal);
+        setAmount(newTotal.toFixed(2));
+        setCashReceived(newTotal.toString());
+        return false;
+      }
+      return true;
+    } catch {
+      return true;
+    }
+  }
+
   async function submit() {
-    if (!(numAmount > 0) || Math.abs(numAmount - tab.total) >= 0.01) {
+    if (!(await checkPriceChanges())) return;
+    if (!(numAmount > 0) || Math.abs(numAmount - effectiveTotal) >= 0.01) {
       setError("El pago debe cubrir exactamente el monto de la cuenta.");
       return;
     }
@@ -975,7 +1132,7 @@ function PendingTabPaymentModal({
     const payload = {
       clientOperationId: operationId,
       clientCreatedAt: createdAt,
-      displayTotal: tab.total,
+      displayTotal: effectiveTotal,
       branchId,
       inventoryMode: "v2" as const,
       discountReason: `Cuenta pendiente: ${tab.customerName}`,
@@ -995,12 +1152,15 @@ function PendingTabPaymentModal({
       payments: [{ method, amount: numAmount }],
     };
 
-    const receiptItems = tab.lines.map((l) => ({
-      name: `${l.productName}${l.variantName !== "Único" ? ` (${l.variantName})` : ""}`,
-      quantity: l.quantity,
-      unitPrice: l.unitPrice,
-      lineTotal: l.unitPrice * l.quantity,
-    }));
+    const receiptItems = tab.lines.map((l) => {
+      const unitPrice = currentPrices?.get(l.variantId) ?? l.unitPrice;
+      return {
+        name: `${l.productName}${l.variantName !== "Único" ? ` (${l.variantName})` : ""}`,
+        quantity: l.quantity,
+        unitPrice,
+        lineTotal: unitPrice * l.quantity,
+      };
+    });
 
     try {
       if (!navigator.onLine) {
@@ -1017,9 +1177,9 @@ function PendingTabPaymentModal({
           branchName,
           date: new Date().toLocaleString("es-MX"),
           items: receiptItems,
-          subtotal: tab.total,
+          subtotal: effectiveTotal,
           discountAmount: 0,
-          total: tab.total,
+          total: effectiveTotal,
           payments: [{ method, amount: numAmount }],
           cashReceived: method === "EFECTIVO" ? numCashReceived : null,
           change: method === "EFECTIVO" ? change : null,
@@ -1049,9 +1209,9 @@ function PendingTabPaymentModal({
         date: new Date().toLocaleString("es-MX"),
         cashierName: saleData.soldBy?.name,
         items: receiptItems,
-        subtotal: tab.total,
+        subtotal: effectiveTotal,
         discountAmount: 0,
-        total: tab.total,
+        total: effectiveTotal,
         payments: [{ method, amount: numAmount }],
         cashReceived: method === "EFECTIVO" ? numCashReceived : null,
         change: method === "EFECTIVO" ? change : null,
@@ -1075,9 +1235,9 @@ function PendingTabPaymentModal({
             branchName,
             date: new Date().toLocaleString("es-MX"),
             items: receiptItems,
-            subtotal: tab.total,
+            subtotal: effectiveTotal,
             discountAmount: 0,
-            total: tab.total,
+            total: effectiveTotal,
             payments: [{ method, amount: numAmount }],
             cashReceived: method === "EFECTIVO" ? numCashReceived : null,
             change: method === "EFECTIVO" ? change : null,
@@ -1109,7 +1269,7 @@ function PendingTabPaymentModal({
           </button>
         </div>
 
-        <p className="mb-4 text-center text-3xl font-bold text-on-surface">{currency(tab.total)}</p>
+        <p className="mb-4 text-center text-3xl font-bold text-on-surface">{currency(effectiveTotal)}</p>
 
         <label className="mb-3 block text-xs font-semibold text-on-surface-variant">
           Método de pago
@@ -1133,7 +1293,7 @@ function PendingTabPaymentModal({
               <input
                 type="number"
                 step="1"
-                min={tab.total}
+                min={effectiveTotal}
                 value={cashReceived}
                 onChange={(e) => setCashReceived(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-outline-variant bg-surface px-3 py-2.5 text-sm font-bold text-on-surface"
@@ -1142,7 +1302,7 @@ function PendingTabPaymentModal({
 
             {/* Quick cash buttons */}
             <div className="flex flex-wrap gap-1.5">
-              {QUICK_AMOUNTS.filter((amt) => amt >= tab.total).map((amt) => (
+              {QUICK_AMOUNTS.filter((amt) => amt >= effectiveTotal).map((amt) => (
                 <button
                   key={amt}
                   type="button"
@@ -1154,10 +1314,10 @@ function PendingTabPaymentModal({
               ))}
               <button
                 type="button"
-                onClick={() => setCashReceived(tab.total.toString())}
+                onClick={() => setCashReceived(effectiveTotal.toString())}
                 className="rounded-lg border border-primary bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary"
               >
-                Exacto ({currency(tab.total)})
+                Exacto ({currency(effectiveTotal)})
               </button>
             </div>
 
@@ -1170,9 +1330,25 @@ function PendingTabPaymentModal({
           </div>
         )}
 
+        {priceDiffs && priceDiffs.length > 0 && (
+          <div className="mb-3 rounded-xl bg-amber-500/10 p-3 text-sm text-amber-600 dark:text-amber-400">
+            <p className="font-bold">
+              Algunos precios cambiaron desde que se abrió la cuenta. El servidor cobra el precio vigente:
+            </p>
+            <ul className="mt-1 space-y-0.5">
+              {priceDiffs.map((diff) => (
+                <li key={diff.variantId}>
+                  {diff.name}: {currency(diff.accountPrice)} → {currency(diff.currentPrice)}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 text-xs">El total ya se actualizó. Confirma para cobrar con los precios vigentes.</p>
+          </div>
+        )}
+
         {!isOnline && (
           <p className="mb-3 rounded-xl bg-secondary/10 p-3 text-xs font-semibold text-secondary">
-            Modo sin conexión: el cobro se encolará y la cuenta quedará liquidada localmente.
+            Modo sin conexión: el cobro se encolará y la cuenta quedará pendiente de conciliación hasta que el servidor lo confirme.
           </p>
         )}
 
@@ -1184,7 +1360,11 @@ function PendingTabPaymentModal({
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-3 text-sm font-bold text-on-primary shadow-sm transition hover:scale-[1.01] disabled:opacity-40"
         >
           <CheckIcon className="h-4 w-4" />
-          {submitting ? "Guardando cobro…" : "Confirmar cobro y cerrar cuenta"}
+          {submitting
+            ? "Guardando cobro…"
+            : priceDiffs && priceDiffs.length > 0
+              ? "Confirmar y cobrar con precios vigentes"
+              : "Confirmar cobro y cerrar cuenta"}
         </button>
       </div>
     </div>

@@ -19,6 +19,7 @@ import { appendAuditEvent } from "@/lib/pos2/audit";
 import { appendOutboxEvent } from "@/lib/pos2/outbox";
 import { evaluateCapabilityShadow } from "@/lib/pos2/capabilities";
 import { getCurrentPospressCashCut } from "@/lib/pos/currentCashCut";
+import { resolveCustomLineQuantity, validateClientCreatedAt } from "@/lib/pos/saleRequestValidation";
 import { assertCashCutBranch, lockCashCutOwner } from "@/lib/pos/cashCutBranchGuard";
 
 const ROLES_QUE_PUEDEN_VENDER = ["ADMIN", "GERENTE", "ENCARGADO"];
@@ -326,12 +327,17 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      const customQuantity = resolveCustomLineQuantity(item.quantity);
+      if ("error" in customQuantity) {
+        return NextResponse.json({ error: customQuantity.error }, { status: 400 });
+      }
+
       resolvedItems.push({
         variantId: null,
         name: item.description.trim(),
         unitPrice: amount,
-        quantity: 1,
-        lineTotal: amount,
+        quantity: customQuantity.quantity,
+        lineTotal: amount * customQuantity.quantity,
         isCustom: true,
         description: item.description.trim(),
         discountKind: null,
@@ -537,10 +543,11 @@ export async function POST(request: NextRequest) {
   const code = clientOperationId
     ? `POS-${branch.code}-${clientOperationId.replace(/-/g, "").slice(0, 12).toUpperCase()}`
     : `POS-${branch.code}-${dayStart.toISOString().slice(0, 10).replace(/-/g, "")}-${String(todayCount + 1).padStart(3, "0")}`;
-  const saleCreatedAt = clientCreatedAt ? new Date(clientCreatedAt) : new Date();
-  if (Number.isNaN(saleCreatedAt.getTime())) {
-    return NextResponse.json({ error: "La fecha de la venta no es válida." }, { status: 400 });
+  const createdAtResult = validateClientCreatedAt(clientCreatedAt);
+  if ("error" in createdAtResult) {
+    return NextResponse.json({ error: createdAtResult.error }, { status: 400 });
   }
+  const saleCreatedAt = createdAtResult.date;
 
   try {
     const sale = await prisma.$transaction(async (tx) => {

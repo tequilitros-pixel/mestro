@@ -17,6 +17,14 @@ export type LocalTableOrder = {
   lines: LocalTableLine[];
   createdAt: string;
   updatedAt: string;
+  /**
+   * H5: si el cobro se encoló offline, la mesa queda
+   * "PENDIENTE_CONCILIACION" hasta que el servidor confirme la venta;
+   * no se libera como cobrada antes de tiempo.
+   */
+  syncStatus?: "PENDIENTE_CONCILIACION";
+  saleOperationId?: string;
+  syncError?: string | null;
 };
 
 const DATABASE_NAME = "maestro-pospress-tables";
