@@ -48,7 +48,7 @@ export default function MainNavigation({ role, moduleKeys }: { role: string; mod
         aria-controls="main-module-drawer"
         title={open ? "Cerrar menú" : "Cambiar módulo"}
         onClick={() => setOpenPath(open ? null : pathname)}
-        className="shell-icon-button fixed left-3 top-2.5 z-[70] cursor-pointer touch-manipulation"
+        className="main-nav-toggle shell-icon-button fixed left-3 top-2.5 z-[70] cursor-pointer touch-manipulation"
       >
         {open ? <XIcon className="h-[18px] w-[18px]" /> : <GridIcon className="h-[18px] w-[18px]" />}
       </button>

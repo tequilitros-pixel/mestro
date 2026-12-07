@@ -37,7 +37,7 @@ export default async function AppShell({
     <OfflineProvider>
       <div className="flex min-h-screen flex-col bg-background text-on-surface">
         <MainNavigation role={user.role} moduleKeys={moduleKeys} />
-        <header className="no-print sticky top-0 z-50 flex h-14 items-center gap-3 border-b border-outline-variant bg-surface-container-low/95 pl-14 pr-3 backdrop-blur sm:pl-16 sm:pr-4">
+        <header className="app-shell-header no-print sticky top-0 z-50 flex h-14 items-center gap-3 border-b border-outline-variant bg-surface-container-low/95 pl-14 pr-3 backdrop-blur sm:pl-16 sm:pr-4">
           <AppHeader user={user} />
           <SyncStatus />
         </header>
