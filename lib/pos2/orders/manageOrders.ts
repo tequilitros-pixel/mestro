@@ -143,9 +143,3 @@ async function transition(input: { orderId: string; expectedOrderVersion: number
 }
 
 function authorizeEdit(actor: CommandActor, branchId: string) { requireActorBranch(actor, branchId); }
-
-/** Reserved exclusively for future CompleteSale; deliberately not exported from any route. */
-export async function finalizeOrderFromCompleteSale(tx: Prisma.TransactionClient, input: { orderId: string; expectedVersion: number; actorId: string }) {
-  const order = await lockOrder(tx, input.orderId); requireExpectedVersion(order, input.expectedVersion); if (!canTransitionOrder(order.status, "FINALIZED")) throw new DomainError("INVALID_STATE_TRANSITION", { orderId: order.id });
-  return tx.pos2Order.update({ where: { id: order.id }, data: { status: "FINALIZED", finalizedAt: new Date(), lastModifiedById: input.actorId, version: { increment: 1 } } });
-}

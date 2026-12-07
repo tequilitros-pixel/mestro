@@ -9,7 +9,7 @@ export type PendingTabLine = {
   quantity: number;
 };
 
-export type PendingTabStatus = "PENDIENTE" | "PAGADA" | "CANCELADA";
+export type PendingTabStatus = "PENDIENTE" | "PAGADA" | "CANCELADA" | "EN_CONCILIACION";
 
 export type PendingTab = {
   id: string;
@@ -26,6 +26,8 @@ export type PendingTab = {
   paymentMethod?: string | null;
   saleId?: string | null;
   saleCode?: string | null;
+  /** Motivo del último fallo de sincronización cuando está EN_CONCILIACION. */
+  syncError?: string | null;
 };
 
 const DATABASE_NAME = "maestro-pospress-pending-tabs";
