@@ -395,6 +395,13 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
       permissionKeys: ["/pos", "/pos/sales"],
     },
     {
+      href: "/pos/sales/events",
+      label: "Ventas por evento",
+      icon: CalendarIcon,
+      iconVariant: "purple",
+      permissionKeys: ["/pos", "/pos/sales"],
+    },
+    {
       href: "/pospress/transactions",
       label: "Transacciones",
       icon: ReceiptIcon,
