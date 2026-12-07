@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   PlusIcon,
@@ -24,6 +24,13 @@ import {
   parseExpandedPreference,
   serializeExpandedPreference,
 } from "@/lib/pos/expandedMode";
+import {
+  clampCategoryScrollLeft,
+  computeCategoryDragScrollLeft,
+  getCategoryScrollEdges,
+  isCategoryDragPastThreshold,
+  type CategoryScrollEdges,
+} from "@/lib/pos/categoryDragScroll";
 import { getCashierProductVisual } from "@/lib/pos/cashierProductVisual";
 import { useToast } from "@/components/ui/Toast";
 import { enqueueOperation } from "@/lib/offline/queue";
@@ -225,6 +232,140 @@ export default function PosSellClient({
       document.body.classList.remove(POS_EXPANDED_BODY_CLASS);
     };
   }, [expanded]);
+
+  // Fila de categorías deslizable: en táctil se recorre con el dedo
+  // (scroll nativo con inercia) y en computadora también arrastrando
+  // con el mouse. La lógica pura vive en lib/pos/categoryDragScroll.ts;
+  // aquí solo se conecta con el DOM. Ningún gesto cambia la venta:
+  // tocar un chip sigue seleccionando su categoría y un arrastre que
+  // supera el umbral cancela el click al soltar.
+  const categoryRowRef = useRef<HTMLDivElement | null>(null);
+  const categoryDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startScrollLeft: number;
+    dragging: boolean;
+  } | null>(null);
+  const suppressCategoryClickRef = useRef(false);
+  const suppressCategoryClickTimeoutRef = useRef<number | null>(null);
+  const categoryEdgesRef = useRef<CategoryScrollEdges>({
+    canScrollLeft: false,
+    canScrollRight: false,
+  });
+  const [categoryEdges, setCategoryEdges] = useState<CategoryScrollEdges>({
+    canScrollLeft: false,
+    canScrollRight: false,
+  });
+  const [categoryDragging, setCategoryDragging] = useState(false);
+
+  const updateCategoryEdges = useCallback(() => {
+    const row = categoryRowRef.current;
+    if (!row) return;
+    const next = getCategoryScrollEdges(row);
+    if (
+      next.canScrollLeft !== categoryEdgesRef.current.canScrollLeft ||
+      next.canScrollRight !== categoryEdgesRef.current.canScrollRight
+    ) {
+      categoryEdgesRef.current = next;
+      setCategoryEdges(next);
+    }
+  }, []);
+
+  useEffect(() => {
+    updateCategoryEdges();
+    const row = categoryRowRef.current;
+    if (!row || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => updateCategoryEdges());
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [categories, expanded, updateCategoryEdges]);
+
+  useEffect(
+    () => () => {
+      if (suppressCategoryClickTimeoutRef.current !== null) {
+        window.clearTimeout(suppressCategoryClickTimeoutRef.current);
+      }
+    },
+    [],
+  );
+
+  function handleCategoryPointerMove(event: PointerEvent) {
+    const drag = categoryDragRef.current;
+    const row = categoryRowRef.current;
+    if (!drag || !row || event.pointerId !== drag.pointerId) return;
+    if (!drag.dragging) {
+      if (!isCategoryDragPastThreshold(drag.startX, event.clientX)) return;
+      drag.dragging = true;
+      setCategoryDragging(true);
+    }
+    event.preventDefault();
+    row.scrollLeft = clampCategoryScrollLeft(
+      computeCategoryDragScrollLeft(
+        drag.startScrollLeft,
+        drag.startX,
+        event.clientX,
+      ),
+      row.scrollWidth - row.clientWidth,
+    );
+  }
+
+  function handleCategoryPointerUp(event: PointerEvent) {
+    window.removeEventListener("pointermove", handleCategoryPointerMove);
+    window.removeEventListener("pointerup", handleCategoryPointerUp);
+    window.removeEventListener("pointercancel", handleCategoryPointerUp);
+    const drag = categoryDragRef.current;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    categoryDragRef.current = null;
+    if (!drag.dragging) return;
+    setCategoryDragging(false);
+    // El click que sigue a soltar tras un arrastre no debe seleccionar
+    // la categoría sobre la que cayó el puntero: se suprime una vez.
+    // El temporizador es un respaldo por si el click nunca llega (p.
+    // ej. si el puntero se soltó fuera de la fila).
+    suppressCategoryClickRef.current = true;
+    if (suppressCategoryClickTimeoutRef.current !== null) {
+      window.clearTimeout(suppressCategoryClickTimeoutRef.current);
+    }
+    suppressCategoryClickTimeoutRef.current = window.setTimeout(() => {
+      suppressCategoryClickRef.current = false;
+    }, 150);
+  }
+
+  function handleCategoryPointerDown(
+    event: React.PointerEvent<HTMLDivElement>,
+  ) {
+    // El dedo (y el lápiz) usan el scroll nativo con inercia; el
+    // arrastre manual es solo para el mouse, que no tiene ese gesto.
+    if (event.pointerType !== "mouse" || event.button !== 0) return;
+    const row = categoryRowRef.current;
+    if (!row) return;
+    categoryDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startScrollLeft: row.scrollLeft,
+      dragging: false,
+    };
+    window.addEventListener("pointermove", handleCategoryPointerMove);
+    window.addEventListener("pointerup", handleCategoryPointerUp, {
+      once: true,
+    });
+    window.addEventListener("pointercancel", handleCategoryPointerUp, {
+      once: true,
+    });
+  }
+
+  function handleCategoryClickCapture(
+    event: React.MouseEvent<HTMLDivElement>,
+  ) {
+    if (!suppressCategoryClickRef.current) return;
+    suppressCategoryClickRef.current = false;
+    if (suppressCategoryClickTimeoutRef.current !== null) {
+      window.clearTimeout(suppressCategoryClickTimeoutRef.current);
+      suppressCategoryClickTimeoutRef.current = null;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -631,22 +772,45 @@ export default function PosSellClient({
         )}
 
         {categories && categories.length > 0 && (
-          <div className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-outline-variant px-3 py-2">
-            {categories.map((cat) => (
-              <button
-                key={cat.id}
-                onClick={() => setActiveCategoryId(cat.id)}
-                className={`shrink-0 rounded-full font-semibold transition ${
-                  expanded ? "px-3.5 py-2 text-sm" : "px-3 py-1.5 text-xs"
-                } ${
-                  activeCategoryId === cat.id
-                    ? "bg-primary text-on-primary"
-                    : "bg-surface-container text-on-surface-variant hover:text-on-surface"
-                }`}
-              >
-                {cat.name}
-              </button>
-            ))}
+          <div className="relative shrink-0 border-b border-outline-variant">
+            <div
+              ref={categoryRowRef}
+              aria-label="Categorías del catálogo"
+              onPointerDown={handleCategoryPointerDown}
+              onClickCapture={handleCategoryClickCapture}
+              onScroll={updateCategoryEdges}
+              className={`flex gap-1.5 overflow-x-auto px-3 py-2 select-none [scrollbar-width:none] [-webkit-overflow-scrolling:touch] [touch-action:pan-x_pan-y] [&::-webkit-scrollbar]:hidden ${
+                categoryDragging ? "cursor-grabbing" : "cursor-grab"
+              }`}
+            >
+              {categories.map((cat) => (
+                <button
+                  key={cat.id}
+                  onClick={() => setActiveCategoryId(cat.id)}
+                  className={`shrink-0 rounded-full font-semibold transition ${
+                    expanded ? "px-3.5 py-2 text-sm" : "px-3 py-1.5 text-xs"
+                  } ${
+                    activeCategoryId === cat.id
+                      ? "bg-primary text-on-primary"
+                      : "bg-surface-container text-on-surface-variant hover:text-on-surface"
+                  }`}
+                >
+                  {cat.name}
+                </button>
+              ))}
+            </div>
+            {categoryEdges.canScrollLeft && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 w-10 bg-gradient-to-r from-background to-transparent"
+              />
+            )}
+            {categoryEdges.canScrollRight && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-background to-transparent"
+              />
+            )}
           </div>
         )}
 
