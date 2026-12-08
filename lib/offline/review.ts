@@ -1,4 +1,5 @@
 import type { OfflineOperation } from "./types";
+import { NETWORK_FAILURE_MESSAGE, isNetworkFailureMessage } from "./failure";
 
 export function localSyncReference(id: string): string {
   return `LOCAL-${id.slice(0, 8).toUpperCase()}`;
@@ -14,7 +15,11 @@ export function describeFailedOperation(operation: OfflineOperation): string {
   if (needsSaleIdentityReview(operation)) {
     return "El cobro conserva dos identificadores. Requiere conciliación antes de reenviarlo.";
   }
-  return operation.lastError?.trim().slice(0, 600)
+  const reason = operation.lastError?.trim();
+  // Nunca mostrar el crudo del navegador ("Load failed", "Failed to
+  // fetch"): un fallo de red se explica en español y no es un rechazo.
+  if (reason && isNetworkFailureMessage(reason)) return NETWORK_FAILURE_MESSAGE;
+  return reason?.slice(0, 600)
     || "No se guardó un motivo. Revisa el historial antes de reenviar la operación.";
 }
 

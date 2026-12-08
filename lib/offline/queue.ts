@@ -119,6 +119,25 @@ export async function failClaimedOperation(id: string, reason: string) {
   })) === true;
 }
 
+/**
+ * Un fallo de RED no es un rechazo: la operación reclamada vuelve a
+ * "pending" (con el motivo traducido y el intento contado) para que el
+ * siguiente ciclo de sincronización la reintente automáticamente.
+ * Reenviar es seguro: el servidor deduplica por clientOperationId.
+ */
+export async function releaseClaimedOperationForRetry(id: string, reason: string) {
+  return (await mutateOperation(id, ["syncing"], (operation, store) => {
+    store.put({
+      ...operation,
+      status: "pending",
+      attempts: operation.attempts + 1,
+      lastError: reason,
+      syncStartedAt: undefined,
+    } satisfies OfflineOperation);
+    return true;
+  })) === true;
+}
+
 export async function completeClaimedOperation(id: string) {
   return (await mutateOperation(id, ["syncing"], (_operation, store) => {
     store.delete(id);
@@ -168,7 +187,12 @@ export async function discardDuplicateClockIn(
   return result?.status ?? "not-matching";
 }
 
-/** Sólo una acción humana vuelve a activar una operación fallida. */
+/**
+ * Vuelve a activar una operación fallida. Lo usa el reintento manual de
+ * la persona y también la reactivación automática de operaciones que
+ * quedaron "failed" por un fallo de red con versiones anteriores: un
+ * error de red nunca debió ser terminal.
+ */
 export async function retryQueuedOperation(id: string) {
   return (await mutateOperation(id, ["failed"], (operation, store) => {
     store.put({ ...operation, status: "pending", lastError: undefined } satisfies OfflineOperation);

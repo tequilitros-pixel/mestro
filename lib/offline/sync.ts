@@ -1,6 +1,7 @@
 "use client";
 
-import { claimQueuedOperation, completeClaimedOperation, failClaimedOperation, listOperations } from "./queue";
+import { claimQueuedOperation, completeClaimedOperation, failClaimedOperation, listOperations, releaseClaimedOperationForRetry, retryQueuedOperation } from "./queue";
+import { classifySyncFailure, syncFailureMessage } from "./failure";
 import { offlineQueueDecision } from "./syncPolicy";
 
 let activeSync: Promise<void> | null = null;
@@ -19,7 +20,19 @@ export function syncOfflineQueue() {
 async function runSync() {
   if (!navigator.onLine) return;
 
-  const operations = await listOperations();
+  let operations = await listOperations();
+  // Versiones anteriores marcaban los fallos de red ("Load failed") como
+  // "failed" terminales y congelaban la cola. Un fallo de red nunca es un
+  // rechazo del servidor: reactivar esas operaciones para que este mismo
+  // ciclo las reintente. Los rechazos reales del servidor no se tocan.
+  let requeued = false;
+  for (const operation of operations) {
+    if (operation.status === "failed" && classifySyncFailure(operation.lastError) === "network") {
+      if (await retryQueuedOperation(operation.id)) requeued = true;
+    }
+  }
+  if (requeued) operations = await listOperations();
+
   // Mantener el orden del dispositivo: una operación fallida o interrumpida
   // exige conciliación antes de enviar las siguientes. Las canceladas quedan
   // como evidencia local y jamás se transmiten.
@@ -100,12 +113,22 @@ async function runSync() {
         // Un fallo del indicador no debe volver a encolar una venta confirmada.
       }
     } catch (error) {
-      await failClaimedOperation(
-        operation.id,
-        error instanceof Error ? error.message : "Error desconocido",
-      );
-      // No sincronizar movimientos dependientes ni otras ventas hasta que
-      // se reconcilie o se reintente explícitamente la operación fallida.
+      if (classifySyncFailure(error) === "network") {
+        // Sin respuesta del servidor no hay rechazo: el cobro vuelve a
+        // "pending" y el próximo ciclo (30 s, evento "online" o manual)
+        // lo reintenta solo. Detener ESTA pasada basta: sin red, quemar
+        // el resto de la cola con fetches condenados no ayuda a nadie.
+        // El orden FIFO se conserva —ninguna operación se adelanta a la
+        // que falló— y la idempotencia por clientOperationId impide
+        // duplicar la venta si la petición sí había llegado.
+        await releaseClaimedOperationForRetry(operation.id, syncFailureMessage(error));
+      } else {
+        // Rechazo del servidor (o identidad por conciliar): queda
+        // "failed" con su motivo y bloquea la cola hasta revisión
+        // manual. No sincronizar movimientos dependientes ni otras
+        // ventas hasta que se reconcilie o se reintente explícitamente.
+        await failClaimedOperation(operation.id, syncFailureMessage(error));
+      }
       break;
     }
   }

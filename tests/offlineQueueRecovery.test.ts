@@ -100,7 +100,7 @@ test("venta fallida detiene la cola; solo el reintento manual usa el mismo ID", 
   assert.equal(rows.size, 0);
 });
 
-test("respuesta perdida: requiere revisión, y el reintento conserva idempotencia", async () => {
+test("respuesta perdida (fallo de red): vuelve a pendiente y el reintento automático conserva la idempotencia", async () => {
   reset(operation("1"));
   const committed = new Map<string, string>();
   let effects = 0;
@@ -114,14 +114,64 @@ test("respuesta perdida: requiere revisión, y el reintento conserva idempotenci
     return Response.json({ id: body.clientOperationId });
   };
   await syncOfflineQueue();
-  assert.equal(rows.get("1")?.status, "failed");
-  await syncOfflineQueue();
+  // Sin respuesta HTTP no hay rechazo: queda pendiente de reintento, no
+  // "failed", y el motivo se muestra en español, no el crudo del navegador.
+  assert.equal(rows.get("1")?.status, "pending");
+  assert.equal(rows.get("1")?.attempts, 1);
+  assert.match(rows.get("1")!.lastError!, /Sin conexión con el servidor/);
   assert.equal(effects, 1);
-  assert.equal(rows.get("1")?.status, "failed");
-  await retryQueuedOperation("1");
+  // El siguiente ciclo la reintenta SOLO, con el mismo clientOperationId:
+  // el servidor deduplica y no hay doble venta.
   await syncOfflineQueue();
   assert.equal(effects, 1);
   assert.equal(rows.size, 0);
+});
+
+test("fallo de red 'Load failed' detiene solo la pasada; el siguiente ciclo drena la cola en orden", async () => {
+  reset(operation("1"), operation("2"));
+  const sent: string[] = [];
+  let networkDown = true;
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(String(init?.body));
+    sent.push(body.clientOperationId);
+    if (networkDown) throw new TypeError("Load failed");
+    return Response.json({ id: body.clientOperationId });
+  };
+  await syncOfflineQueue();
+  assert.deepEqual(sent, ["1"]); // la pasada se detiene, sin quemar la cola
+  assert.equal(rows.get("1")?.status, "pending");
+  assert.equal(rows.get("2")?.status, "pending");
+  networkDown = false;
+  await syncOfflineQueue();
+  assert.deepEqual(sent, ["1", "1", "2"]); // FIFO conservado, sin adelantos
+  assert.equal(rows.size, 0);
+});
+
+test("operación legada 'failed' por 'Load failed' se reactiva sola al sincronizar", async () => {
+  const legacy = operation("1");
+  legacy.status = "failed"; legacy.attempts = 1; legacy.lastError = "Load failed";
+  reset(legacy, operation("2"));
+  const sent: string[] = [];
+  globalThis.fetch = async (_url, init) => {
+    sent.push(JSON.parse(String(init?.body)).clientOperationId);
+    return Response.json({ id: JSON.parse(String(init?.body)).clientOperationId });
+  };
+  await syncOfflineQueue();
+  assert.deepEqual(sent, ["1", "2"]);
+  assert.equal(rows.size, 0);
+});
+
+test("operación legada 'failed' por rechazo del servidor NO se reactiva sola y sigue bloqueando", async () => {
+  const rejected = operation("1");
+  rejected.status = "failed"; rejected.attempts = 1;
+  rejected.lastError = "No tienes un corte de caja abierto en esta sucursal.";
+  reset(rejected, operation("2"));
+  let requests = 0;
+  globalThis.fetch = async () => { requests++; return Response.json({}); };
+  await syncOfflineQueue();
+  assert.equal(requests, 0);
+  assert.equal(rows.get("1")?.status, "failed");
+  assert.equal(rows.get("2")?.status, "pending");
 });
 
 test("IDs antiguos distintos quedan retenidos para conciliación y bloquean la siguiente", async () => {
