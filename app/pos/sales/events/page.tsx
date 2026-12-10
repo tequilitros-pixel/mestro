@@ -226,6 +226,14 @@ export default async function EventSalesPage({
                   <p className="mt-1 text-xs text-on-surface-variant">
                     {row.salesCount} ventas · ticket promedio {money(row.averageTicket)}
                   </p>
+                  {row.event && (
+                    <Link
+                      href={`/pos/sales/events/${row.event.id}`}
+                      className="mt-2 inline-block rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-on-primary transition hover:opacity-90 active:scale-[0.98]"
+                    >
+                      Ver resumen completo →
+                    </Link>
+                  )}
                 </div>
               </div>
 
