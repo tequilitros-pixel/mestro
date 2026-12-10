@@ -25,10 +25,13 @@ import {
   serializeExpandedPreference,
 } from "@/lib/pos/expandedMode";
 import {
+  clampCategoryGlideVelocity,
   clampCategoryScrollLeft,
   computeCategoryDragScrollLeft,
+  computeCategoryVelocityPxPerMs,
+  getCategoryDragAxis,
   getCategoryScrollEdges,
-  isCategoryDragPastThreshold,
+  stepCategoryGlide,
   type CategoryScrollEdges,
 } from "@/lib/pos/categoryDragScroll";
 import { getCashierProductVisual } from "@/lib/pos/cashierProductVisual";
@@ -233,18 +236,34 @@ export default function PosSellClient({
     };
   }, [expanded]);
 
-  // Fila de categorías deslizable: en táctil se recorre con el dedo
-  // (scroll nativo con inercia) y en computadora también arrastrando
-  // con el mouse. La lógica pura vive en lib/pos/categoryDragScroll.ts;
-  // aquí solo se conecta con el DOM. Ningún gesto cambia la venta:
-  // tocar un chip sigue seleccionando su categoría y un arrastre que
-  // supera el umbral cancela el click al soltar.
+  // Fila de categorías deslizable: se recorre arrastrando con el dedo
+  // o con el mouse, manejado por la propia fila con eventos de puntero
+  // (pointer events). No se depende del scroll nativo del navegador
+  // sobre los chips: en la tableta ese gesto no siempre mueve la fila.
+  // La fila declara touch-action: pan-y, así que el navegador solo se
+  // queda con el gesto vertical (scroll normal de la pantalla) y el
+  // horizontal llega como pointermove para mover la fila aquí; en
+  // navegadores sin soporte de touch-action el gesto horizontal sigue
+  // funcionando con el scroll nativo. La lógica pura vive en
+  // lib/pos/categoryDragScroll.ts; aquí solo se conecta con el DOM.
+  // Ningún gesto cambia la venta: tocar un chip sigue seleccionando su
+  // categoría y un arrastre que supera el umbral cancela el click al
+  // soltar.
   const categoryRowRef = useRef<HTMLDivElement | null>(null);
   const categoryDragRef = useRef<{
     pointerId: number;
     startX: number;
+    startY: number;
     startScrollLeft: number;
+    axis: "none" | "horizontal" | "vertical";
     dragging: boolean;
+    lastSample: { clientX: number; timeMs: number } | null;
+    velocityPxPerMs: number;
+  } | null>(null);
+  const categoryGlideRef = useRef<{
+    frameId: number;
+    velocityPxPerMs: number;
+    lastTimeMs: number;
   } | null>(null);
   const suppressCategoryClickRef = useRef(false);
   const suppressCategoryClickTimeoutRef = useRef<number | null>(null);
@@ -289,16 +308,83 @@ export default function PosSellClient({
     [],
   );
 
+  function stopCategoryGlide() {
+    if (categoryGlideRef.current !== null) {
+      window.cancelAnimationFrame(categoryGlideRef.current.frameId);
+      categoryGlideRef.current = null;
+    }
+  }
+
+  function startCategoryGlide(velocityPxPerMs: number) {
+    stopCategoryGlide();
+    const row = categoryRowRef.current;
+    if (!row) return;
+    const velocity = clampCategoryGlideVelocity(velocityPxPerMs);
+    if (velocity === 0) return;
+    const glide = {
+      frameId: 0,
+      velocityPxPerMs: velocity,
+      lastTimeMs: performance.now(),
+    };
+    categoryGlideRef.current = glide;
+    const step = (nowMs: number) => {
+      if (categoryGlideRef.current !== glide) return;
+      const currentRow = categoryRowRef.current;
+      if (!currentRow) {
+        categoryGlideRef.current = null;
+        return;
+      }
+      const deltaMs = Math.min(nowMs - glide.lastTimeMs, 50);
+      glide.lastTimeMs = nowMs;
+      const { scrollDeltaPx, nextVelocityPxPerMs } = stepCategoryGlide(
+        glide.velocityPxPerMs,
+        deltaMs,
+      );
+      glide.velocityPxPerMs = nextVelocityPxPerMs;
+      const maxScrollLeft = currentRow.scrollWidth - currentRow.clientWidth;
+      const nextScrollLeft = clampCategoryScrollLeft(
+        currentRow.scrollLeft + scrollDeltaPx,
+        maxScrollLeft,
+      );
+      currentRow.scrollLeft = nextScrollLeft;
+      const atEdge =
+        nextScrollLeft <= 0 || nextScrollLeft >= Math.max(0, maxScrollLeft);
+      if (nextVelocityPxPerMs === 0 || atEdge) {
+        categoryGlideRef.current = null;
+        return;
+      }
+      glide.frameId = window.requestAnimationFrame(step);
+    };
+    glide.frameId = window.requestAnimationFrame(step);
+  }
+
+  useEffect(() => stopCategoryGlide, []);
+
   function handleCategoryPointerMove(event: PointerEvent) {
     const drag = categoryDragRef.current;
     const row = categoryRowRef.current;
     if (!drag || !row || event.pointerId !== drag.pointerId) return;
-    if (!drag.dragging) {
-      if (!isCategoryDragPastThreshold(drag.startX, event.clientX)) return;
+    if (drag.axis === "vertical") return;
+    if (drag.axis === "none") {
+      drag.axis = getCategoryDragAxis(
+        drag.startX,
+        drag.startY,
+        event.clientX,
+        event.clientY,
+      );
+      if (drag.axis !== "horizontal") return;
       drag.dragging = true;
       setCategoryDragging(true);
     }
     event.preventDefault();
+    const nowMs = performance.now();
+    if (drag.lastSample) {
+      drag.velocityPxPerMs = computeCategoryVelocityPxPerMs(drag.lastSample, {
+        clientX: event.clientX,
+        timeMs: nowMs,
+      });
+    }
+    drag.lastSample = { clientX: event.clientX, timeMs: nowMs };
     row.scrollLeft = clampCategoryScrollLeft(
       computeCategoryDragScrollLeft(
         drag.startScrollLeft,
@@ -329,21 +415,32 @@ export default function PosSellClient({
     suppressCategoryClickTimeoutRef.current = window.setTimeout(() => {
       suppressCategoryClickRef.current = false;
     }, 150);
+    // Inercia al soltar: solo si el gesto venía de un toque real y el
+    // navegador no canceló el gesto (pointercancel no pasa por aquí
+    // con inercia porque su event.type se distingue abajo).
+    if (event.type === "pointerup") {
+      startCategoryGlide(drag.velocityPxPerMs);
+    }
   }
 
   function handleCategoryPointerDown(
     event: React.PointerEvent<HTMLDivElement>,
   ) {
-    // El dedo (y el lápiz) usan el scroll nativo con inercia; el
-    // arrastre manual es solo para el mouse, que no tiene ese gesto.
-    if (event.pointerType !== "mouse" || event.button !== 0) return;
+    // Dedo, lápiz y mouse usan el mismo arrastre. En el mouse solo
+    // cuenta el botón principal.
+    if (event.pointerType === "mouse" && event.button !== 0) return;
     const row = categoryRowRef.current;
     if (!row) return;
+    stopCategoryGlide();
     categoryDragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
+      startY: event.clientY,
       startScrollLeft: row.scrollLeft,
+      axis: "none",
       dragging: false,
+      lastSample: null,
+      velocityPxPerMs: 0,
     };
     window.addEventListener("pointermove", handleCategoryPointerMove);
     window.addEventListener("pointerup", handleCategoryPointerUp, {
@@ -779,7 +876,7 @@ export default function PosSellClient({
               onPointerDown={handleCategoryPointerDown}
               onClickCapture={handleCategoryClickCapture}
               onScroll={updateCategoryEdges}
-              className={`flex gap-1.5 overflow-x-auto px-3 py-2 select-none [scrollbar-width:none] [-webkit-overflow-scrolling:touch] [touch-action:pan-x_pan-y] [&::-webkit-scrollbar]:hidden ${
+              className={`flex gap-1.5 overflow-x-auto px-3 py-2 select-none [scrollbar-width:none] [-webkit-overflow-scrolling:touch] [touch-action:pan-y] [&::-webkit-scrollbar]:hidden ${
                 categoryDragging ? "cursor-grabbing" : "cursor-grab"
               }`}
             >
