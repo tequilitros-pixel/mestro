@@ -5,12 +5,16 @@
  * La fila de chips (Tequilitos, Licores, Tequilas, Refrescos, HIELO,
  * Botellas, Vasos…) casi nunca cabe completa en la tableta: se recorre
  * arrastrando con el dedo o con el mouse. El arrastre lo maneja la
- * propia fila con eventos de puntero (no se depende del scroll nativo
- * del navegador sobre los botones, que en algunas tabletas no mueve la
- * fila); el gesto vertical queda reservado al scroll normal de la
- * pantalla. Estas funciones deciden cuándo un gesto cuenta como
- * arrastre —para no seleccionar la categoría al soltar—, hacia qué eje
- * va y cuánto se mueve la fila, sin tocar nada de la lógica de venta.
+ * propia fila por dos caminos bien delimitados: eventos táctiles
+ * clásicos para el dedo (con preventDefault al reclamar el gesto
+ * horizontal, porque Safari de iOS se queda el gesto si se depende
+ * solo de Pointer Events/touch-action) y eventos de puntero para el
+ * mouse y el lápiz. No se depende del scroll nativo del navegador
+ * sobre los botones, que en algunas tabletas no mueve la fila; el
+ * gesto vertical queda reservado al scroll normal de la pantalla.
+ * Estas funciones deciden cuándo un gesto cuenta como arrastre —para
+ * no seleccionar la categoría al soltar—, hacia qué eje va y cuánto
+ * se mueve la fila, sin tocar nada de la lógica de venta.
  */
 
 /**
@@ -42,6 +46,165 @@ export function computeCategoryDragScrollLeft(
   currentClientX: number,
 ): number {
   return startScrollLeft - (currentClientX - startClientX);
+}
+
+/**
+ * ---------------------------------------------------------------------------
+ * Gesto táctil clásico (touchstart/touchmove/touchend).
+ *
+ * En el iPad el camino de Pointer Events no basta: Safari de iOS tiene
+ * soporte irregular de Pointer Events y de `touch-action`, y cuando
+ * decide quedarse con el gesto dispara `pointercancel` y ni la fila ni
+ * la pantalla se mueven. Los eventos táctiles clásicos, en cambio,
+ * llegan siempre al elemento tocado (o a su contenedor, por burbujeo
+ * desde los chips) y con un listener NO pasivo se puede reclamar el
+ * gesto horizontal con preventDefault antes de que Safari se lo quede.
+ *
+ * Esta máquina de estados pura decide, paso a paso, si el gesto es un
+ * toque (selecciona la categoría), un arrastre horizontal (mueve la
+ * fila y hay que hacer preventDefault) o un gesto vertical (se le deja
+ * a la página). El componente solo la conecta con el DOM.
+ * ---------------------------------------------------------------------------
+ */
+
+export type CategoryTouchGesture = {
+  /** Identificador del toque (Touch.identifier) que se está siguiendo. */
+  identifier: number;
+  startX: number;
+  startY: number;
+  startScrollLeft: number;
+  axis: CategoryDragAxis;
+  /** Ya se superó el umbral en horizontal: la fila viene siguiéndolo. */
+  dragging: boolean;
+  lastSample: { clientX: number; timeMs: number } | null;
+  velocityPxPerMs: number;
+};
+
+export function beginCategoryTouchGesture(args: {
+  identifier: number;
+  clientX: number;
+  clientY: number;
+  startScrollLeft: number;
+}): CategoryTouchGesture {
+  return {
+    identifier: args.identifier,
+    startX: args.clientX,
+    startY: args.clientY,
+    startScrollLeft: args.startScrollLeft,
+    axis: "none",
+    dragging: false,
+    lastSample: null,
+    velocityPxPerMs: 0,
+  };
+}
+
+export type CategoryTouchAdvance = {
+  gesture: CategoryTouchGesture;
+  /**
+   * true cuando el gesto ya es horizontal: el listener de touchmove
+   * debe hacer preventDefault para que Safari no se quede el gesto ni
+   * desplace la página.
+   */
+  claimGesture: boolean;
+  /** scrollLeft a aplicar en este paso, o null si la fila no se mueve. */
+  scrollLeft: number | null;
+};
+
+export function advanceCategoryTouchGesture(
+  gesture: CategoryTouchGesture,
+  args: {
+    clientX: number;
+    clientY: number;
+    timeMs: number;
+    maxScrollLeft: number;
+  },
+): CategoryTouchAdvance {
+  // Un gesto que ya se decidió vertical es de la página para siempre:
+  // la fila no se mueve ni se reclama en ningún paso posterior.
+  if (gesture.axis === "vertical") {
+    return { gesture, claimGesture: false, scrollLeft: null };
+  }
+  let axis: CategoryDragAxis = gesture.axis;
+  if (axis === "none") {
+    axis = getCategoryDragAxis(
+      gesture.startX,
+      gesture.startY,
+      args.clientX,
+      args.clientY,
+    );
+    if (axis !== "horizontal") {
+      return {
+        gesture: { ...gesture, axis },
+        claimGesture: false,
+        scrollLeft: null,
+      };
+    }
+  }
+  // Eje horizontal (recién decidido o ya en curso): la fila sigue al
+  // dedo 1:1 y el gesto se reclama en cada paso.
+  const velocityPxPerMs = gesture.lastSample
+    ? computeCategoryVelocityPxPerMs(gesture.lastSample, {
+        clientX: args.clientX,
+        timeMs: args.timeMs,
+      })
+    : gesture.velocityPxPerMs;
+  return {
+    gesture: {
+      ...gesture,
+      axis,
+      dragging: true,
+      lastSample: { clientX: args.clientX, timeMs: args.timeMs },
+      velocityPxPerMs,
+    },
+    claimGesture: true,
+    scrollLeft: clampCategoryScrollLeft(
+      computeCategoryDragScrollLeft(
+        gesture.startScrollLeft,
+        gesture.startX,
+        args.clientX,
+      ),
+      args.maxScrollLeft,
+    ),
+  };
+}
+
+export type CategoryTouchEnd = {
+  /** El gesto fue un arrastre real: el click que sigue no debe seleccionar. */
+  suppressClick: boolean;
+  /** Velocidad para la inercia al soltar; 0 si el gesto se canceló. */
+  glideVelocityPxPerMs: number;
+};
+
+export function endCategoryTouchGesture(
+  gesture: CategoryTouchGesture,
+  args: { cancelled: boolean },
+): CategoryTouchEnd {
+  return {
+    suppressClick: gesture.dragging,
+    glideVelocityPxPerMs:
+      !args.cancelled && gesture.dragging ? gesture.velocityPxPerMs : 0,
+  };
+}
+
+export type CategoryTouchPoint = {
+  identifier: number;
+  clientX: number;
+  clientY: number;
+};
+
+/**
+ * Busca un toque por su identificador dentro de una lista tipo
+ * TouchList (changedTouches/touches). Devuelve null si ese dedo ya no
+ * está en la lista (p. ej. un touchend de otro dedo).
+ */
+export function findCategoryTouch<T extends CategoryTouchPoint>(
+  touches: ArrayLike<T>,
+  identifier: number,
+): T | null {
+  for (let i = 0; i < touches.length; i++) {
+    if (touches[i].identifier === identifier) return touches[i];
+  }
+  return null;
 }
 
 export type CategoryDragAxis = "none" | "horizontal" | "vertical";

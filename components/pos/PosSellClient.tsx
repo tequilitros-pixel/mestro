@@ -25,14 +25,19 @@ import {
   serializeExpandedPreference,
 } from "@/lib/pos/expandedMode";
 import {
+  advanceCategoryTouchGesture,
+  beginCategoryTouchGesture,
   clampCategoryGlideVelocity,
   clampCategoryScrollLeft,
   computeCategoryDragScrollLeft,
   computeCategoryVelocityPxPerMs,
+  endCategoryTouchGesture,
+  findCategoryTouch,
   getCategoryDragAxis,
   getCategoryScrollEdges,
   stepCategoryGlide,
   type CategoryScrollEdges,
+  type CategoryTouchGesture,
 } from "@/lib/pos/categoryDragScroll";
 import { getCashierProductVisual } from "@/lib/pos/cashierProductVisual";
 import { useToast } from "@/components/ui/Toast";
@@ -237,14 +242,28 @@ export default function PosSellClient({
   }, [expanded]);
 
   // Fila de categorías deslizable: se recorre arrastrando con el dedo
-  // o con el mouse, manejado por la propia fila con eventos de puntero
-  // (pointer events). No se depende del scroll nativo del navegador
-  // sobre los chips: en la tableta ese gesto no siempre mueve la fila.
-  // La fila declara touch-action: pan-y, así que el navegador solo se
-  // queda con el gesto vertical (scroll normal de la pantalla) y el
-  // horizontal llega como pointermove para mover la fila aquí; en
-  // navegadores sin soporte de touch-action el gesto horizontal sigue
-  // funcionando con el scroll nativo. La lógica pura vive en
+  // o con el mouse, manejado por la propia fila con dos caminos bien
+  // delimitados por tipo de entrada:
+  //
+  // - Dedo: eventos táctiles clásicos (touchstart/touchmove/touchend)
+  //   enganchados al contenedor de la fila con listeners nativos, el de
+  //   touchmove NO pasivo. El primer refuerzo (Pointer Events +
+  //   touch-action: pan-y) no bastó en el iPad: Safari de iOS soporta
+  //   touch-action de forma irregular y, al decidir quedarse con el
+  //   gesto, dispara pointercancel y no se mueve ni la fila ni la
+  //   pantalla. Con touchmove no pasivo, al detectar movimiento
+  //   horizontal dominante se hace preventDefault y Safari ya no puede
+  //   quedarse el gesto: la fila sigue al dedo 1:1. Si el gesto es
+  //   vertical no se interfiere y la pantalla baja normal. Los toques
+  //   empiezan sobre los chips (botones hijos) y burbujean hasta la
+  //   fila, que es el elemento con el overflow y el que escucha.
+  // - Mouse y lápiz: eventos de puntero (pointerdown/move/up), como
+  //   antes. El camino de puntero ignora los toques para no manejar el
+  //   mismo gesto dos veces.
+  //
+  // Los degradados de los bordes llevan pointer-events-none y ningún
+  // otro elemento cubre la fila: el toque llega siempre a la fila.
+  // La lógica pura de ambos caminos vive en
   // lib/pos/categoryDragScroll.ts; aquí solo se conecta con el DOM.
   // Ningún gesto cambia la venta: tocar un chip sigue seleccionando su
   // categoría y un arrastre que supera el umbral cancela el click al
@@ -260,6 +279,7 @@ export default function PosSellClient({
     lastSample: { clientX: number; timeMs: number } | null;
     velocityPxPerMs: number;
   } | null>(null);
+  const categoryTouchRef = useRef<CategoryTouchGesture | null>(null);
   const categoryGlideRef = useRef<{
     frameId: number;
     velocityPxPerMs: number;
@@ -395,19 +415,12 @@ export default function PosSellClient({
     );
   }
 
-  function handleCategoryPointerUp(event: PointerEvent) {
-    window.removeEventListener("pointermove", handleCategoryPointerMove);
-    window.removeEventListener("pointerup", handleCategoryPointerUp);
-    window.removeEventListener("pointercancel", handleCategoryPointerUp);
-    const drag = categoryDragRef.current;
-    if (!drag || event.pointerId !== drag.pointerId) return;
-    categoryDragRef.current = null;
-    if (!drag.dragging) return;
-    setCategoryDragging(false);
-    // El click que sigue a soltar tras un arrastre no debe seleccionar
-    // la categoría sobre la que cayó el puntero: se suprime una vez.
-    // El temporizador es un respaldo por si el click nunca llega (p.
-    // ej. si el puntero se soltó fuera de la fila).
+  // Marca que el próximo click sobre la fila no cuenta: es el click
+  // que el navegador dispara al soltar tras un arrastre real, y no debe
+  // seleccionar la categoría sobre la que cayó el dedo/puntero. El
+  // temporizador es un respaldo por si el click nunca llega (p. ej. si
+  // el gesto terminó fuera de la fila).
+  function suppressNextCategoryClick() {
     suppressCategoryClickRef.current = true;
     if (suppressCategoryClickTimeoutRef.current !== null) {
       window.clearTimeout(suppressCategoryClickTimeoutRef.current);
@@ -415,23 +428,67 @@ export default function PosSellClient({
     suppressCategoryClickTimeoutRef.current = window.setTimeout(() => {
       suppressCategoryClickRef.current = false;
     }, 150);
-    // Inercia al soltar: solo si el gesto venía de un toque real y el
-    // navegador no canceló el gesto (pointercancel no pasa por aquí
-    // con inercia porque su event.type se distingue abajo).
-    if (event.type === "pointerup") {
-      startCategoryGlide(drag.velocityPxPerMs);
+  }
+
+  // Cierre común de un arrastre (puntero o táctil): si hubo arrastre
+  // real se suprime el click siguiente y, salvo cancelación del
+  // navegador, arranca la inercia con la velocidad del gesto.
+  function finishCategoryDrag(args: {
+    dragging: boolean;
+    velocityPxPerMs: number;
+    cancelled: boolean;
+  }) {
+    setCategoryDragging(false);
+    if (!args.dragging) return;
+    suppressNextCategoryClick();
+    if (!args.cancelled) {
+      startCategoryGlide(args.velocityPxPerMs);
     }
+  }
+
+  function removeCategoryPointerListeners() {
+    window.removeEventListener("pointermove", handleCategoryPointerMove);
+    window.removeEventListener("pointerup", handleCategoryPointerUp);
+    window.removeEventListener("pointercancel", handleCategoryPointerUp);
+  }
+
+  function handleCategoryPointerUp(event: PointerEvent) {
+    const drag = categoryDragRef.current;
+    // Primero se verifica el puntero: un pointerup/pointercancel de
+    // OTRO puntero no debe consumir los listeners de este arrastre
+    // (con el registro anterior, de un solo uso, el cierre real podía
+    // perderse y el estado quedaba sucio a mitad del gesto).
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    removeCategoryPointerListeners();
+    categoryDragRef.current = null;
+    // Un pointercancel (el navegador se quedó el gesto) deja el estado
+    // limpio igual que un pointerup, solo que sin inercia.
+    finishCategoryDrag({
+      dragging: drag.dragging,
+      velocityPxPerMs: drag.velocityPxPerMs,
+      cancelled: event.type === "pointercancel",
+    });
   }
 
   function handleCategoryPointerDown(
     event: React.PointerEvent<HTMLDivElement>,
   ) {
-    // Dedo, lápiz y mouse usan el mismo arrastre. En el mouse solo
-    // cuenta el botón principal.
+    // El dedo va por el camino táctil clásico (ver el efecto de
+    // touchstart más abajo): aquí solo mouse y lápiz, para no manejar
+    // el mismo gesto dos veces. En el mouse solo cuenta el botón
+    // principal.
+    if (event.pointerType === "touch") return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     const row = categoryRowRef.current;
     if (!row) return;
     stopCategoryGlide();
+    // Si un gesto anterior nunca recibió su cierre (p. ej. su
+    // pointercancel se perdió), se limpia antes de empezar el nuevo.
+    if (categoryDragRef.current) {
+      removeCategoryPointerListeners();
+      categoryDragRef.current = null;
+      setCategoryDragging(false);
+    }
     categoryDragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -443,13 +500,120 @@ export default function PosSellClient({
       velocityPxPerMs: 0,
     };
     window.addEventListener("pointermove", handleCategoryPointerMove);
-    window.addEventListener("pointerup", handleCategoryPointerUp, {
-      once: true,
-    });
-    window.addEventListener("pointercancel", handleCategoryPointerUp, {
-      once: true,
-    });
+    window.addEventListener("pointerup", handleCategoryPointerUp);
+    window.addEventListener("pointercancel", handleCategoryPointerUp);
   }
+
+  // Camino táctil clásico: listeners nativos sobre el contenedor de la
+  // fila (el elemento con el overflow). Se enganchan ahí y no en los
+  // chips porque el toque casi siempre empieza sobre un botón hijo y
+  // los eventos táctiles burbujean hasta la fila. El de touchmove se
+  // registra NO pasivo: es lo que permite hacer preventDefault al
+  // reclamar el gesto horizontal antes de que Safari se lo quede.
+  // React no sirve para esto (sus listeners táctiles son pasivos), por
+  // eso el efecto usa addEventListener directo.
+  useEffect(() => {
+    const row = categoryRowRef.current;
+    if (!row) return;
+    // Alias no nulo: el narrowing de `row` no fluye dentro de las
+    // declaraciones de función de abajo (son hoisted para TS).
+    const rowEl: HTMLDivElement = row;
+
+    function handleCategoryTouchStart(event: TouchEvent) {
+      if (event.touches.length !== 1) {
+        // Un segundo dedo (pellizco, etc.) cancela el gesto en curso
+        // sin inercia y deja el estado limpio.
+        const gesture = categoryTouchRef.current;
+        if (gesture) {
+          categoryTouchRef.current = null;
+          finishCategoryDrag({
+            dragging: gesture.dragging,
+            velocityPxPerMs: 0,
+            cancelled: true,
+          });
+        }
+        return;
+      }
+      stopCategoryGlide();
+      const touch = event.touches[0];
+      categoryTouchRef.current = beginCategoryTouchGesture({
+        identifier: touch.identifier,
+        clientX: touch.clientX,
+        clientY: touch.clientY,
+        startScrollLeft: rowEl.scrollLeft,
+      });
+    }
+
+    function handleCategoryTouchMove(event: TouchEvent) {
+      const gesture = categoryTouchRef.current;
+      if (!gesture) return;
+      const touch = findCategoryTouch(event.changedTouches, gesture.identifier);
+      if (!touch) return;
+      const wasDragging = gesture.dragging;
+      const result = advanceCategoryTouchGesture(gesture, {
+        clientX: touch.clientX,
+        clientY: touch.clientY,
+        timeMs: event.timeStamp,
+        maxScrollLeft: rowEl.scrollWidth - rowEl.clientWidth,
+      });
+      categoryTouchRef.current = result.gesture;
+      if (result.claimGesture) {
+        // Gesto horizontal reclamado: Safari ya no se lo queda ni
+        // desplaza la página; la fila se mueve a mano, 1:1.
+        event.preventDefault();
+      }
+      if (!wasDragging && result.gesture.dragging) {
+        setCategoryDragging(true);
+      }
+      if (result.scrollLeft !== null) {
+        rowEl.scrollLeft = result.scrollLeft;
+      }
+    }
+
+    function handleCategoryTouchEnd(event: TouchEvent) {
+      const gesture = categoryTouchRef.current;
+      if (!gesture) return;
+      if (!findCategoryTouch(event.changedTouches, gesture.identifier)) {
+        return;
+      }
+      categoryTouchRef.current = null;
+      const end = endCategoryTouchGesture(gesture, {
+        cancelled: event.type === "touchcancel",
+      });
+      // Mismo cierre que el camino de puntero: supresión del click
+      // tras un arrastre real e inercia al soltar con la velocidad del
+      // gesto (end ya la trae en 0 si el navegador canceló el gesto).
+      finishCategoryDrag({
+        dragging: end.suppressClick,
+        velocityPxPerMs: end.glideVelocityPxPerMs,
+        cancelled: event.type === "touchcancel",
+      });
+    }
+
+    row.addEventListener("touchstart", handleCategoryTouchStart, {
+      passive: true,
+    });
+    row.addEventListener("touchmove", handleCategoryTouchMove, {
+      passive: false,
+    });
+    row.addEventListener("touchend", handleCategoryTouchEnd);
+    row.addEventListener("touchcancel", handleCategoryTouchEnd);
+    return () => {
+      row.removeEventListener("touchstart", handleCategoryTouchStart);
+      row.removeEventListener("touchmove", handleCategoryTouchMove);
+      row.removeEventListener("touchend", handleCategoryTouchEnd);
+      row.removeEventListener("touchcancel", handleCategoryTouchEnd);
+      categoryTouchRef.current = null;
+    };
+    // Las funciones usadas solo tocan refs y setState (estables), así
+    // que basta re-enganchar cuando la fila se vuelve a montar (al
+    // cargar categorías o cambiar el modo expandido). No se incluyen
+    // en las dependencias a propósito: cambiarían en cada render, el
+    // efecto se re-ejecutaría y su limpieza anularía el gesto en curso
+    // justo cuando setCategoryDragging dispara un render a mitad del
+    // arrastre.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categories, expanded]);
 
   function handleCategoryClickCapture(
     event: React.MouseEvent<HTMLDivElement>,
