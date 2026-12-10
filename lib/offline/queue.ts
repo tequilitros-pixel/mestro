@@ -1,7 +1,7 @@
 "use client";
 
 import type { OfflineOperation } from "./types";
-import { conflictingClockIn, isComparableClockIn } from "./review";
+import { conflictingClockIn, isComparableClockIn, validateClockInDiscardReason } from "./review";
 
 const DATABASE_NAME = "maestro-offline";
 const DATABASE_VERSION = 1;
@@ -179,6 +179,45 @@ export async function discardDuplicateClockIn(
         ...operation,
         status: "cancelled",
         lastError: `Entrada local descartada por duplicada; turno conservado: ${open.id}.`,
+      } satisfies OfflineOperation);
+      outcome.status = "discarded";
+    };
+    return outcome;
+  });
+  return result?.status ?? "not-matching";
+}
+
+/**
+ * Descarta una entrada local rechazada por conflicto de turno que NO
+ * coincide con el turno activo (el caso de discardDuplicateClockIn no
+ * aplica: no hay turno conservado que la represente). El rechazo del
+ * servidor es determinista —reintentarla nunca la aplicará—, así que
+ * la salida segura es cancelarla con motivo obligatorio: queda como
+ * evidencia local, jamás se transmite, y el llamador reporta el
+ * descarte al registro de auditoría. Si una salida en cola depende de
+ * esta entrada, no se descarta: esa salida quedaría huérfana.
+ */
+export async function discardUnmatchedClockIn(
+  id: string,
+  reason: string,
+): Promise<"discarded" | "dependent-clock-out" | "not-matching" | "reason-required"> {
+  const validReason = validateClockInDiscardReason(reason);
+  if (!validReason) return "reason-required";
+  const result = await mutateOperation(id, ["failed"], (operation, store) => {
+    const outcome: { status: "discarded" | "dependent-clock-out" | "not-matching" } = { status: "not-matching" };
+    if (!conflictingClockIn(operation)) return outcome;
+    const request = store.getAll();
+    request.onsuccess = () => {
+      const operations = request.result as OfflineOperation[];
+      if (operations.some((item) => item.kind === "timeclock.clock-out" && item.status !== "cancelled"
+        && (item.payload as Record<string, unknown>).entryId === id)) {
+        outcome.status = "dependent-clock-out";
+        return;
+      }
+      store.put({
+        ...operation,
+        status: "cancelled",
+        lastError: `Entrada local descartada; el servidor la rechazó ("Ya existe un turno abierto") y no coincidía con un turno activo de la misma sucursal. Motivo: ${validReason}`,
       } satisfies OfflineOperation);
       outcome.status = "discarded";
     };

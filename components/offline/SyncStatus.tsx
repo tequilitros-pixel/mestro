@@ -1,12 +1,13 @@
 "use client";
 
 import { useOfflineSync } from "./OfflineProvider";
-import { discardDuplicateClockIn, flagInterruptedOperationForReview, listOperations, retryQueuedOperation } from "@/lib/offline/queue";
+import { discardDuplicateClockIn, discardUnmatchedClockIn, flagInterruptedOperationForReview, listOperations, retryQueuedOperation } from "@/lib/offline/queue";
 import { useState } from "react";
 import { formatBusinessDateTime } from "@/lib/dateTime";
 import { formatSyncStatusLabel } from "@/lib/offline/status";
 import { getMyOpenShift } from "@/app/actions/timeclock";
-import { conflictingClockIn, describeFailedOperation, isComparableClockIn, localSyncReference } from "@/lib/offline/review";
+import { conflictingClockIn, describeFailedOperation, isComparableClockIn, localSyncReference, validateClockInDiscardReason } from "@/lib/offline/review";
+import { reportDiscardedClockIn } from "@/lib/offline/discard-audit";
 
 export default function SyncStatus() {
   const { snapshot, syncNow } = useOfflineSync();
@@ -34,7 +35,36 @@ export default function SyncStatus() {
         if (localClockIn) {
           const open = await getMyOpenShift();
           if (!open || !isComparableClockIn(localClockIn, open)) {
-            window.alert(`Entrada local (${localSyncReference(failed.id)}) del ${formatBusinessDateTime(localClockIn.clockIn)}. No coincide con un turno activo de la misma sucursal. No se cambió nada; revisa Checador.`);
+            // No coincide con un turno activo: el servidor la seguirá
+            // rechazando siempre. La única salida segura es descartarla
+            // con motivo —queda cancelada en el dispositivo, con el
+            // motivo registrado local y en el AuditEvent— o no tocarla.
+            const reason = window.prompt(
+              `Entrada local (${localSyncReference(failed.id)}) del ${formatBusinessDateTime(localClockIn.clockIn)}. No coincide con un turno activo de la misma sucursal, así que el servidor la seguirá rechazando y nunca se aplicará.\n\nSi ya revisaste Checador y esta entrada no debe aplicarse, escribe el motivo para descartarla: quedará cancelada en este dispositivo, con tu motivo registrado, y no se enviará. Si no quieres descartarla, cancela este mensaje y no se cambiará nada.`,
+            );
+            if (reason === null) return;
+            if (!validateClockInDiscardReason(reason)) {
+              window.alert("Escribe un motivo de al menos 3 caracteres. No se descartó nada.");
+              return;
+            }
+            const discard = await discardUnmatchedClockIn(failed.id, reason);
+            if (discard === "dependent-clock-out") {
+              window.alert("Hay una salida pendiente ligada a esa entrada local. No se descartó nada. Solicita revisión en Checador.");
+              return;
+            }
+            if (discard !== "discarded") {
+              window.alert("La operación local cambió. No se descartó nada.");
+              return;
+            }
+            await reportDiscardedClockIn({
+              operationId: failed.id,
+              reference: localSyncReference(failed.id),
+              branchId: localClockIn.branchId,
+              clockIn: localClockIn.clockIn,
+              serverError: failed.lastError ?? "",
+              reason: reason.trim(),
+            });
+            await syncNow();
             return;
           }
           if (!window.confirm(

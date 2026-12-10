@@ -2,7 +2,7 @@
 
 import { claimQueuedOperation, completeClaimedOperation, failClaimedOperation, listOperations, releaseClaimedOperationForRetry, retryQueuedOperation } from "./queue";
 import { classifySyncFailure, syncFailureMessage } from "./failure";
-import { offlineQueueDecision } from "./syncPolicy";
+import { createSyncBlockers, isOperationBlocked, offlineQueueDecision, registerBlockedOperation } from "./syncPolicy";
 
 let activeSync: Promise<void> | null = null;
 
@@ -33,24 +33,34 @@ async function runSync() {
   }
   if (requeued) operations = await listOperations();
 
-  // Mantener el orden del dispositivo: una operación fallida o interrumpida
-  // exige conciliación antes de enviar las siguientes. Las canceladas quedan
-  // como evidencia local y jamás se transmiten.
+  // La cola es una sola FIFO para todos los tipos, pero una operación
+  // rechazada ya no la congela entera: queda "failed" visible para
+  // revisión y solo bloquea a sus dependientes y a su misma familia
+  // (ver syncPolicy.ts). Las canceladas quedan como evidencia local y
+  // jamás se transmiten. Una "syncing" sí detiene la pasada: otra
+  // pestaña puede estar recibiendo su confirmación.
+  const blockers = createSyncBlockers();
+  const completedIds = new Set<string>();
   for (const queued of operations) {
     if (!navigator.onLine) break;
     const decision = offlineQueueDecision(queued.status);
-    if (decision === "skip") continue;
     if (decision === "stop") break;
+    if (decision === "skip") {
+      if (queued.status === "failed") registerBlockedOperation(blockers, queued);
+      continue;
+    }
+    if (isOperationBlocked(queued, blockers)) continue;
 
-    // Un recibo depende de la venta que lo originó. Si esa venta sigue en
-    // la cola (incluso en otra pestaña), no se adelanta el correo.
+    // Un recibo depende de la venta que lo originó. Si esa venta sigue
+    // en la cola y no se completó en esta pasada, el correo espera a la
+    // siguiente; el resto de la cola no se detiene por él.
     if (queued.kind === "pos.sale.email") {
       const saleId = String((queued.payload as Record<string, unknown>).saleId ?? "");
-      if (operations.some((item) =>
+      if (!completedIds.has(saleId) && operations.some((item) =>
         item.kind === "pos.sale.create" &&
         (item.id === saleId || String((item.payload as Record<string, unknown>).saleId ?? "") === saleId) &&
         item.status !== "cancelled",
-      )) break;
+      )) continue;
     }
 
     const operation = await claimQueuedOperation(queued.id);
@@ -107,6 +117,9 @@ async function runSync() {
       }
 
       await completeClaimedOperation(operation.id);
+      completedIds.add(operation.id);
+      const saleKey = (operation.payload as Record<string, unknown>).saleId;
+      if (typeof saleKey === "string" && saleKey) completedIds.add(saleKey);
       try {
         localStorage.setItem("maestro:last-synced-at", new Date().toISOString());
       } catch {
@@ -122,14 +135,14 @@ async function runSync() {
         // que falló— y la idempotencia por clientOperationId impide
         // duplicar la venta si la petición sí había llegado.
         await releaseClaimedOperationForRetry(operation.id, syncFailureMessage(error));
-      } else {
-        // Rechazo del servidor (o identidad por conciliar): queda
-        // "failed" con su motivo y bloquea la cola hasta revisión
-        // manual. No sincronizar movimientos dependientes ni otras
-        // ventas hasta que se reconcilie o se reintente explícitamente.
-        await failClaimedOperation(operation.id, syncFailureMessage(error));
+        break;
       }
-      break;
+      // Rechazo del servidor (o identidad por conciliar): queda
+      // "failed" con su motivo, visible para revisión manual, y la
+      // pasada CONTINÚA con las operaciones que no dependen de ella.
+      // Solo sus dependientes y su misma familia esperan (syncPolicy).
+      await failClaimedOperation(operation.id, syncFailureMessage(error));
+      registerBlockedOperation(blockers, operation);
     }
   }
 }

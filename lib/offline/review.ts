@@ -38,3 +38,22 @@ export function isComparableClockIn(local: { branchId: string; clockIn: string }
   return local.branchId === open.branchId
     && Math.abs(Date.parse(local.clockIn) - new Date(open.clockIn).getTime()) < 24 * 60 * 60 * 1000;
 }
+
+/**
+ * Descarte de una entrada local que el servidor rechazó por conflicto
+ * de turno ("Ya existe un turno abierto") y que NO coincide con el
+ * turno activo: reintentarla jamás la aplicará (el rechazo es
+ * determinista) y conservarla "con error" solo estorba. Descartarla
+ * exige motivo, igual que cerrar una cuenta sin cobrar en POSpress:
+ * la operación queda "cancelled" en el dispositivo —nunca se envía—
+ * con el motivo guardado, y el descarte se reporta al AuditEvent.
+ */
+export const CLOCK_IN_DISCARD_REASON_MIN_LENGTH = 3;
+
+export function validateClockInDiscardReason(reason: unknown): string | null {
+  if (typeof reason !== "string") return null;
+  const trimmed = reason.trim();
+  return trimmed.length >= CLOCK_IN_DISCARD_REASON_MIN_LENGTH && trimmed.length <= 500
+    ? trimmed
+    : null;
+}
