@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { syncOfflineQueue } from "../lib/offline/sync";
-import { cancelQueuedOperation, discardDuplicateClockIn, retryQueuedOperation } from "../lib/offline/queue";
+import { cancelQueuedOperation, discardDuplicateClockIn, discardUnmatchedClockIn, retryQueuedOperation } from "../lib/offline/queue";
 import type { OfflineOperation } from "../lib/offline/types";
 
 // Simula operaciones IndexedDB readwrite con get+put dentro de la MISMA
@@ -288,4 +288,136 @@ test("never discards a sale, another clock-in error, a different branch, or an o
   assert.equal(await discardDuplicateClockIn("1", { ...existingShift, branchId: "other" }), "not-matching");
   assert.equal(await discardDuplicateClockIn("1", { ...existingShift, clockIn: "2026-12-01T23:30:00Z" }), "not-matching");
   assert.ok([...rows.values()].every((row) => row.status === "failed"));
+});
+
+// ── Incidente 9 dic 2026 ─────────────────────────────────────────────
+// Una entrada de checador creada sin conexión el 26 nov 2026 fue
+// rechazada por el servidor ("Ya existe un turno abierto") y, como la
+// cola era FIFO estricta, bloqueó las ventas del evento de Villa
+// Guerrero. La política nueva bloquea solo dependientes y misma
+// familia: las ventas avanzan aunque la entrada siga "con error".
+
+const staleClockIn: OfflineOperation = {
+  id: "9390168e-0000-4000-8000-000000000001", kind: "timeclock.clock-in",
+  payload: { branchId: "bar", clockIn: "2026-11-26T15:54:00.000Z" },
+  createdAt: "2026-11-26T15:54:00.000Z", attempts: 1, status: "failed",
+  lastError: "Ya existe un turno abierto",
+};
+const eventSale = (id: string, minute: string): OfflineOperation => ({
+  id, kind: "pos.sale.create", payload: { clientOperationId: id },
+  createdAt: `2026-12-10T05:${minute}:00.000Z`, attempts: 0, status: "pending",
+});
+
+test("incidente 9 dic: la entrada rechazada del 26 nov no bloquea las ventas del evento", async () => {
+  reset(staleClockIn, eventSale("venta-1", "10"), eventSale("venta-2", "11"));
+  const sent: string[] = [];
+  globalThis.fetch = async (_url, init) => {
+    sent.push(JSON.parse(String(init?.body)).clientOperationId);
+    return Response.json({ id: JSON.parse(String(init?.body)).clientOperationId });
+  };
+  await syncOfflineQueue();
+  assert.deepEqual(sent, ["venta-1", "venta-2"]);
+  assert.equal(rows.get(staleClockIn.id)?.status, "failed");
+  assert.equal(rows.get(staleClockIn.id)?.lastError, "Ya existe un turno abierto");
+  assert.equal(rows.size, 1);
+});
+
+test("rechazo en la misma pasada: otros tipos avanzan; la familia y los dependientes esperan", async () => {
+  const clockIn: OfflineOperation = {
+    id: "c1", kind: "timeclock.clock-in", payload: { branchId: "bar", clockIn: "2026-12-10T05:00:00.000Z" },
+    createdAt: "2026-12-10T05:00:00.000Z", attempts: 0, status: "pending",
+  };
+  const dependentOut: OfflineOperation = {
+    id: "c2", kind: "timeclock.clock-out", payload: { entryId: "c1", clockOut: "2026-12-10T06:00:00.000Z" },
+    createdAt: "2026-12-10T05:01:00.000Z", attempts: 0, status: "pending",
+  };
+  const sale = eventSale("venta-1", "02");
+  const secondClockIn: OfflineOperation = {
+    ...clockIn, id: "c3", createdAt: "2026-12-10T05:03:00.000Z",
+    payload: { branchId: "bar", clockIn: "2026-12-10T05:03:00.000Z" },
+  };
+  reset(clockIn, dependentOut, sale, secondClockIn);
+  const sentUrls: string[] = [];
+  globalThis.fetch = async (url, init) => {
+    sentUrls.push(String(url));
+    if (String(url) === "/api/timeclock/sync") {
+      return Response.json({ success: false, error: "Ya existe un turno abierto" }, { status: 409 });
+    }
+    return Response.json({ id: JSON.parse(String(init?.body)).clientOperationId });
+  };
+  await syncOfflineQueue();
+  assert.deepEqual(sentUrls, ["/api/timeclock/sync", "/api/pos/sales"]);
+  assert.equal(rows.get("c1")?.status, "failed");
+  assert.equal(rows.get("c1")?.lastError, "Ya existe un turno abierto");
+  assert.equal(rows.get("c2")?.status, "pending"); // salida dependiente de c1
+  assert.equal(rows.get("c3")?.status, "pending"); // misma familia
+  assert.equal(rows.has("venta-1"), false); // la venta sí subió
+});
+
+test("una venta rechazada no bloquea al checador, pero sí el cierre de su corte", async () => {
+  const sale = eventSale("venta-1", "00");
+  const clockIn: OfflineOperation = {
+    id: "c1", kind: "timeclock.clock-in", payload: { branchId: "bar", clockIn: "2026-12-10T05:01:00.000Z" },
+    createdAt: "2026-12-10T05:01:00.000Z", attempts: 0, status: "pending",
+  };
+  const close: OfflineOperation = {
+    id: "k1", kind: "cash-cut.close", payload: { cashCutId: "cut-1" },
+    createdAt: "2026-12-10T05:02:00.000Z", attempts: 0, status: "pending",
+  };
+  reset(sale, clockIn, close);
+  const sentUrls: string[] = [];
+  globalThis.fetch = async (url) => {
+    sentUrls.push(String(url));
+    if (String(url) === "/api/pos/sales") return Response.json({ error: "Rejected" }, { status: 422 });
+    return Response.json({ success: true });
+  };
+  await syncOfflineQueue();
+  assert.deepEqual(sentUrls, ["/api/pos/sales", "/api/timeclock/sync"]);
+  assert.equal(rows.get("venta-1")?.status, "failed");
+  assert.equal(rows.has("c1"), false); // el checador sí subió
+  assert.equal(rows.get("k1")?.status, "pending"); // el cierre espera conciliación
+});
+
+// ── Descarte de la entrada sin turno (salida manual segura) ─────────
+
+test("descartar la entrada sin turno exige motivo y la deja cancelada con el motivo guardado", async () => {
+  reset(staleClockIn, eventSale("venta-1", "10"));
+  assert.equal(await discardUnmatchedClockIn(staleClockIn.id, "  "), "reason-required");
+  assert.equal(await discardUnmatchedClockIn(staleClockIn.id, "ab"), "reason-required");
+  assert.equal(rows.get(staleClockIn.id)?.status, "failed");
+  assert.equal(
+    await discardUnmatchedClockIn(staleClockIn.id, "La entrada real quedó registrada en línea; esta era la copia sin conexión."),
+    "discarded",
+  );
+  assert.equal(rows.get(staleClockIn.id)?.status, "cancelled");
+  assert.match(rows.get(staleClockIn.id)?.lastError ?? "", /Motivo: La entrada real quedó registrada en línea/);
+  assert.equal(await retryQueuedOperation(staleClockIn.id), false); // cancelada: nunca se reenvía
+  const sent: string[] = [];
+  globalThis.fetch = async (_url, init) => {
+    sent.push(JSON.parse(String(init?.body)).clientOperationId);
+    return Response.json({ id: JSON.parse(String(init?.body)).clientOperationId });
+  };
+  await syncOfflineQueue();
+  assert.deepEqual(sent, ["venta-1"]); // la descartada jamás se transmite
+});
+
+test("no se descarta la entrada sin turno si una salida en cola depende de ella", async () => {
+  const dependentOut: OfflineOperation = {
+    id: "c-out", kind: "timeclock.clock-out", payload: { entryId: staleClockIn.id, clockOut: "2026-11-26T23:00:00.000Z" },
+    createdAt: "2026-11-26T23:00:00.000Z", attempts: 0, status: "pending",
+  };
+  reset(staleClockIn, dependentOut);
+  assert.equal(await discardUnmatchedClockIn(staleClockIn.id, "Entrada duplicada sin turno."), "dependent-clock-out");
+  assert.equal(rows.get(staleClockIn.id)?.status, "failed");
+  assert.equal(rows.get("c-out")?.status, "pending");
+});
+
+test("el descarte sin turno no aplica a ventas ni a otros motivos de rechazo", async () => {
+  const otherError: OfflineOperation = { ...staleClockIn, id: "c9", lastError: "Sucursal no autorizada" };
+  const failedSale: OfflineOperation = { ...eventSale("venta-9", "10"), status: "failed", lastError: "Ya existe un turno abierto" };
+  reset(otherError, failedSale);
+  assert.equal(await discardUnmatchedClockIn("c9", "Motivo válido de descarte."), "not-matching");
+  assert.equal(await discardUnmatchedClockIn("venta-9", "Motivo válido de descarte."), "not-matching");
+  assert.equal(rows.get("c9")?.status, "failed");
+  assert.equal(rows.get("venta-9")?.status, "failed");
 });

@@ -23,6 +23,8 @@ import { resolveBranchHourlyRate, summarizeHourlyRates } from "@/lib/payroll/bra
 import { computeHourlyPay } from "@/lib/payroll/legacyRules";
 import { calculatePayrollSupplement, effectiveSupplementPercent } from "@/lib/payroll/contractualSupplement";
 import { getOpenCashCutBlockingClockOut, openCashCutClockOutMessage } from "@/lib/cash-cuts/clockOutGuard";
+import { withRlsContext } from "@/lib/rls";
+import { appendAuditEvent } from "@/lib/pos2/audit";
 
 const FORGOTTEN_SHIFT_THRESHOLD_MS = 24 * 60 * 60 * 1000;
 
@@ -34,6 +36,57 @@ export async function getMyOpenShift() {
     where: { userId: user.id, clockOut: null },
     include: { branch: { select: BRANCH_LOCATION_SELECT } },
   });
+}
+
+/**
+ * Registra en el AuditEvent central el descarte de una entrada local
+ * de checador que el servidor rechazó por conflicto de turno y que no
+ * coincidía con un turno activo. El descarte ocurre en el dispositivo
+ * (la operación queda "cancelled" con el motivo); esta acción es la
+ * huella en el servidor. El motivo es obligatorio y se valida también
+ * aquí: el cliente no es la única barrera.
+ */
+export async function recordOfflineClockInDiscardAudit(input: {
+  operationId: string;
+  reference: string;
+  branchId: string;
+  clockIn: string;
+  serverError: string;
+  reason: string;
+}) {
+  const user = await getCurrentUser();
+  if (!user?.active) return { error: "No autorizado" };
+
+  const reason = typeof input?.reason === "string" ? input.reason.trim() : "";
+  if (
+    typeof input?.operationId !== "string" || !input.operationId || input.operationId.length > 64
+    || typeof input?.branchId !== "string" || !input.branchId
+    || typeof input?.clockIn !== "string" || !Number.isFinite(Date.parse(input.clockIn))
+    || reason.length < 3 || reason.length > 500
+  ) {
+    return { error: "Datos del descarte no válidos" };
+  }
+
+  try {
+    await withRlsContext(user, (tx) =>
+      appendAuditEvent(tx, {
+        actorId: user.id,
+        branchId: input.branchId,
+        action: "timeclock.offline-clock-in.discarded",
+        entityType: "OfflineOperation",
+        entityId: input.operationId,
+        metadata: {
+          reference: typeof input.reference === "string" ? input.reference.slice(0, 32) : "",
+          clockIn: input.clockIn,
+          serverError: typeof input.serverError === "string" ? input.serverError.slice(0, 300) : "",
+          reason,
+        },
+      }),
+    );
+    return { ok: true };
+  } catch {
+    return { error: "No se pudo registrar el descarte" };
+  }
 }
 
 export async function getMyRecentLocationRequest() {
