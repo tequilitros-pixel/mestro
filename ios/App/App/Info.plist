@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-        <string>Maestro</string>
+        <string>DESTILADORA DEL NORTE</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -67,10 +67,10 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSCameraUsageDescription</key>
-	<string>Maestro usa la cámara para tomar fotos de evidencia (cortes de caja, recibos, entregas).</string>
+	<string>DESTILADORA DEL NORTE usa la cámara para tomar fotos de evidencia (cortes de caja, recibos, entregas).</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Maestro necesita acceso a tus fotos para adjuntar evidencia desde la galería.</string>
+	<string>DESTILADORA DEL NORTE necesita acceso a tus fotos para adjuntar evidencia desde la galería.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Maestro usa tu ubicación para confirmar que estás dentro de la sucursal al checar entrada o salida.</string>
+	<string>DESTILADORA DEL NORTE usa tu ubicación para confirmar que estás dentro de la sucursal al checar entrada o salida.</string>
 </dict>
 </plist>
