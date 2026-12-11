@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  effectiveUnitPrice,
+  normalizeLineDiscount,
+  type LineDiscount,
+} from "@/lib/pos/lineDiscount";
+
 export type LocalTableLine = {
   key: string;
   variantId: string;
@@ -7,6 +13,7 @@ export type LocalTableLine = {
   variantName: string;
   unitPrice: number;
   quantity: number;
+  discount?: LineDiscount | null;
 };
 
 export type LocalTableOrder = {
@@ -26,6 +33,27 @@ export type LocalTableOrder = {
   saleOperationId?: string;
   syncError?: string | null;
 };
+
+export function normalizeTableLine(line: unknown): LocalTableLine {
+  const candidate = (line ?? {}) as Partial<LocalTableLine>;
+  return {
+    key: typeof candidate.key === "string" ? candidate.key : "",
+    variantId: typeof candidate.variantId === "string" ? candidate.variantId : "",
+    productName: typeof candidate.productName === "string" ? candidate.productName : "",
+    variantName: typeof candidate.variantName === "string" ? candidate.variantName : "",
+    unitPrice: typeof candidate.unitPrice === "number" && Number.isFinite(candidate.unitPrice) ? candidate.unitPrice : 0,
+    quantity: typeof candidate.quantity === "number" && Number.isFinite(candidate.quantity) ? candidate.quantity : 0,
+    discount: normalizeLineDiscount(candidate.discount),
+  };
+}
+
+export function calculateTableOrderTotal(lines: LocalTableLine[]): number {
+  const total = lines.reduce(
+    (sum, line) => sum + effectiveUnitPrice(line.unitPrice, normalizeLineDiscount(line.discount)) * line.quantity,
+    0,
+  );
+  return Math.round(total * 100) / 100;
+}
 
 const DATABASE_NAME = "maestro-pospress-tables";
 const STORE_NAME = "orders";
@@ -63,7 +91,11 @@ export async function listLocalTableOrders() {
     request.onerror = () => reject(request.error);
   });
   database.close();
-  return orders.sort((a, b) => a.tableLabel.localeCompare(b.tableLabel, "es"));
+  const normalized = orders.map((order) => ({
+    ...order,
+    lines: Array.isArray(order.lines) ? order.lines.map((line) => normalizeTableLine(line)) : [],
+  }));
+  return normalized.sort((a, b) => a.tableLabel.localeCompare(b.tableLabel, "es"));
 }
 
 export async function saveLocalTableOrder(order: LocalTableOrder) {

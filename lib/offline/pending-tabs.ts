@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  effectiveUnitPrice,
+  normalizeLineDiscount,
+  type LineDiscount,
+} from "@/lib/pos/lineDiscount";
+
 export type PendingTabLine = {
   key: string;
   variantId: string;
@@ -7,6 +13,7 @@ export type PendingTabLine = {
   variantName: string;
   unitPrice: number;
   quantity: number;
+  discount?: LineDiscount | null;
 };
 
 export type PendingTabStatus = "PENDIENTE" | "PAGADA" | "CANCELADA" | "EN_CONCILIACION";
@@ -55,9 +62,34 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
-function calculateTotal(lines: PendingTabLine[]): number {
-  return lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
+export function normalizePendingTabLine(line: unknown): PendingTabLine {
+  const candidate = (line ?? {}) as Partial<PendingTabLine>;
+  return {
+    key: typeof candidate.key === "string" ? candidate.key : "",
+    variantId: typeof candidate.variantId === "string" ? candidate.variantId : "",
+    productName: typeof candidate.productName === "string" ? candidate.productName : "",
+    variantName: typeof candidate.variantName === "string" ? candidate.variantName : "",
+    unitPrice: typeof candidate.unitPrice === "number" && Number.isFinite(candidate.unitPrice) ? candidate.unitPrice : 0,
+    quantity: typeof candidate.quantity === "number" && Number.isFinite(candidate.quantity) ? candidate.quantity : 0,
+    discount: normalizeLineDiscount(candidate.discount),
+  };
 }
+
+export function normalizePendingTab(tab: PendingTab): PendingTab {
+  if (!tab || typeof tab !== "object") return tab;
+  const lines = Array.isArray(tab.lines) ? tab.lines.map((line) => normalizePendingTabLine(line)) : [];
+  return { ...tab, lines };
+}
+
+function calculateTotal(lines: PendingTabLine[]): number {
+  const total = lines.reduce(
+    (sum, line) => sum + effectiveUnitPrice(line.unitPrice, normalizeLineDiscount(line.discount)) * line.quantity,
+    0,
+  );
+  return Math.round(total * 100) / 100;
+}
+
+export { calculateTotal as calculatePendingTabTotal };
 
 export async function listLocalPendingTabs(branchId?: string): Promise<PendingTab[]> {
   try {
@@ -69,7 +101,8 @@ export async function listLocalPendingTabs(branchId?: string): Promise<PendingTa
     });
     db.close();
 
-    const filtered = branchId ? tabs.filter((t) => t.branchId === branchId) : tabs;
+    const normalizedTabs = tabs.map((tab) => normalizePendingTab(tab));
+    const filtered = branchId ? normalizedTabs.filter((t) => t.branchId === branchId) : normalizedTabs;
     return filtered.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   } catch {
     return [];
@@ -85,7 +118,7 @@ export async function getLocalPendingTab(id: string): Promise<PendingTab | null>
       request.onerror = () => reject(request.error);
     });
     db.close();
-    return tab ?? null;
+    return tab ? normalizePendingTab(tab) : null;
   } catch {
     return null;
   }
