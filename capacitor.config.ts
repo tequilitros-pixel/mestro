@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from "@capacitor/cli";
 
 /*
- * Maestro es una app Next.js con render en servidor, acciones de
+ * La app es una app Next.js con render en servidor, acciones de
  * servidor y sesión por cookie — no un sitio estático. Por eso
  * Capacitor no empaqueta los archivos localmente: apunta el WebView
  * directo al sitio ya desplegado en Vercel (server.url), igual que
@@ -10,7 +10,7 @@ import type { CapacitorConfig } from "@capacitor/cli";
  */
 const config: CapacitorConfig = {
   appId: "com.destiladoradelnorte",
-  appName: "Maestro",
+  appName: "DESTILADORA DEL NORTE",
   webDir: "public",
   server: {
     url: "https://www.destiladoradelnorte.com",
