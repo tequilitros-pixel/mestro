@@ -23,6 +23,8 @@ import {
   POS_EXPANDED_STORAGE_KEY,
   parseExpandedPreference,
   serializeExpandedPreference,
+  shouldShowLineDiscountActions,
+  shouldShowSaleDiscountAction,
 } from "@/lib/pos/expandedMode";
 import {
   advanceCategoryTouchGesture,
@@ -1289,7 +1291,7 @@ export default function PosSellClient({
                     )}
                   </div>
 
-                  {!line.isCustom && !expanded && (
+                  {shouldShowLineDiscountActions({ isCustom: line.isCustom, expanded }) && (
                     <div className="mt-1.5 flex items-center gap-3">
                       <button
                         onClick={() => {
@@ -1324,7 +1326,7 @@ export default function PosSellClient({
         </div>
 
         <div className="space-y-3 border-t border-outline-variant p-4">
-          {(!expanded || clampedDiscount > 0) && (
+          {shouldShowSaleDiscountAction({ expanded }) && (
           <button
             onClick={() => setShowDiscount(true)}
             className="w-full text-left text-xs font-semibold text-primary hover:underline"
