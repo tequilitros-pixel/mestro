@@ -17,6 +17,11 @@ import {
   isProductIncludedInInventoryCount,
   inventoryCountTypeLabel,
 } from "@/lib/inventory/countScope";
+import {
+  applyInventoryCountDiscard,
+  validateInventoryCountDiscard,
+  type InventoryCountDiscardErrorCode,
+} from "@/lib/inventory/countDiscard";
 
 async function authorizeCountBranch(branchId: string, countType: string) {
   const user = await requireInventoryCountCaptureActionAccess();
@@ -328,6 +333,72 @@ export async function updateCountItemNotesAction(
       return { success: false, error: "Este conteo ya está cerrado." };
     }
     return { success: false, error: "No fue posible guardar la justificación." };
+  }
+}
+
+const DISCARD_ERROR_MESSAGES: Record<InventoryCountDiscardErrorCode, string> = {
+  PERMISSION_DENIED: "Solo un administrador puede descartar un conteo.",
+  COUNT_NOT_DRAFT: "Solo se puede descartar un conteo en borrador.",
+  DISCARD_REASON_REQUIRED: "El motivo del descarte es obligatorio.",
+  DISCARD_REASON_TOO_SHORT: "El motivo del descarte es muy corto. Explica brevemente por qué se descarta.",
+  DISCARD_REASON_TOO_LONG: "El motivo del descarte es demasiado largo.",
+};
+
+/**
+ * Descarta un conteo en borrador que se creó por error. No concilia
+ * diferencias ni toca el inventario: solo pasa el conteo a ANULADO y
+ * registra el evento con motivo en el AuditEvent central. El conteo
+ * descartado sigue visible en el listado con su estado.
+ */
+export async function discardInventoryCountAction(
+  countId: string,
+  reason: string,
+): Promise<ActionResult> {
+  try {
+    if (!countId) return { success: false, error: "Conteo no encontrado." };
+    const scopedCount = await prisma.inventoryCount.findUnique({
+      where: { id: countId },
+      select: { branchId: true, countType: true, status: true },
+    });
+    if (!scopedCount) return { success: false, error: "Conteo no encontrado." };
+    const actor = await authorizeCountBranch(scopedCount.branchId, scopedCount.countType);
+
+    const validation = validateInventoryCountDiscard({
+      role: actor.role,
+      status: scopedCount.status,
+      reason: reason ?? "",
+    });
+    if (!validation.ok) {
+      return { success: false, error: DISCARD_ERROR_MESSAGES[validation.code] };
+    }
+
+    await prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<Array<{ id: string; status: string }>>`SELECT "id", "status"::text FROM "InventoryCount" WHERE "id"=${countId} FOR UPDATE`;
+      if (!locked[0]) throw new Error("COUNT_NOT_FOUND");
+      if (locked[0].status !== "BORRADOR") throw new Error("COUNT_NOT_DRAFT");
+
+      await applyInventoryCountDiscard(tx, {
+        countId,
+        actorId: actor.id,
+        branchId: scopedCount.branchId,
+        countType: scopedCount.countType,
+        reason: validation.reason,
+      });
+    });
+
+    revalidatePath(`/administration/inventory/branch-counts/${countId}`);
+    revalidatePath("/administration/inventory/branch-counts");
+
+    return { success: true, message: "Conteo descartado. No se modificó el inventario." };
+  } catch (error) {
+    console.error("Error discarding inventory count:", error);
+    if (error instanceof Error && error.message === "PERMISSION_DENIED") {
+      return { success: false, error: DISCARD_ERROR_MESSAGES.PERMISSION_DENIED };
+    }
+    if (error instanceof Error && error.message === "COUNT_NOT_DRAFT") {
+      return { success: false, error: DISCARD_ERROR_MESSAGES.COUNT_NOT_DRAFT };
+    }
+    return { success: false, error: "No fue posible descartar el conteo." };
   }
 }
 
