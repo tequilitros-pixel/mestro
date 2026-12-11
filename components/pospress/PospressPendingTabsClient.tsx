@@ -12,7 +12,6 @@ import {
   XIcon,
   SearchIcon,
   ClockIcon,
-  CoinsIcon,
   UsersIcon,
 } from "@/components/ui/icons";
 import { getProductVisual } from "@/lib/pos/productVisual";
@@ -28,6 +27,15 @@ import {
   type PendingTabStatus,
 } from "@/lib/offline/pending-tabs";
 import PostSaleModal from "@/components/pos/PostSaleModal";
+import { ItemDiscountModal } from "@/components/pos/ItemDiscountModal";
+import {
+  buildOpenAccountSaleItems,
+  effectiveUnitPrice,
+  linesExceedDiscountLimit,
+  settlePayments,
+  summarizeLines,
+  type LineDiscount,
+} from "@/lib/pos/lineDiscount";
 import { reportTabAuditEvent } from "@/lib/offline/tab-audit";
 import { catalogPriceMap, findPriceDifferences, type PriceDifference } from "@/lib/pos/priceDifferences";
 import ReasonPromptModal from "@/components/pospress/ReasonPromptModal";
@@ -100,6 +108,12 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
   const [completedReceipt, setCompletedReceipt] = useState<ReceiptData | null>(null);
   const [cancelReasonOpen, setCancelReasonOpen] = useState(false);
   const [lineRemoval, setLineRemoval] = useState<PendingTabLine | null>(null);
+  const [discountLineKey, setDiscountLineKey] = useState<string | null>(null);
+  const [discountInitialKind, setDiscountInitialKind] = useState<
+    "DESCUENTO_NORMAL" | "CORTESIA"
+  >("DESCUENTO_NORMAL");
+  const [discountLimitPercent, setDiscountLimitPercent] = useState<number | null>(null);
+  const [managers, setManagers] = useState<{ id: string; name: string }[]>([]);
 
   // H5: una cuenta cobrada offline NO se marca PAGADA hasta que el
   // servidor confirma la venta. Mientras tanto queda EN_CONCILIACION,
@@ -218,6 +232,28 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
 
   useEffect(() => {
     let cancelled = false;
+    fetch("/api/pos/employees")
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (
+          data: {
+            discountLimitPercent: number | null;
+            managers: { id: string; name: string }[];
+          } | null,
+        ) => {
+          if (cancelled || !data) return;
+          setDiscountLimitPercent(data.discountLimitPercent);
+          setManagers(data.managers);
+        },
+      )
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
     queueMicrotask(() => {
       if (!cancelled) {
         setLocalOpenCut(Boolean(branchId && localStorage.getItem(`maestro:open-cash-cut:${branchId}`)));
@@ -230,6 +266,7 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
 
   const branch = branches.find((item) => item.id === branchId) ?? null;
   const activeTab = tabs.find((t) => t.id === selectedTabId) ?? null;
+  const tabSummary = activeTab ? summarizeLines(activeTab.lines) : null;
   const activeCategory = categories.find((c) => c.id === categoryId) ?? null;
   const hasOpenCut = Boolean(branch?.openCashCutId) || (!isOnline && localOpenCut);
 
@@ -260,6 +297,16 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
 
   async function refreshTabs() {
     setTabs(await listLocalPendingTabs(branchId));
+  }
+
+  async function applyLineDiscount(discount: LineDiscount | null) {
+    if (!activeTab || !discountLineKey) return;
+    const lines = activeTab.lines.map((line) =>
+      line.key === discountLineKey ? { ...line, discount } : line,
+    );
+    await saveLocalPendingTab({ ...activeTab, lines });
+    await refreshTabs();
+    setDiscountLineKey(null);
   }
 
   async function createNewTab() {
@@ -711,12 +758,68 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
                           {line.variantName !== "Único" && (
                             <p className="text-xs text-on-surface-variant">{line.variantName}</p>
                           )}
-                          <p className="text-xs text-on-surface-variant">
-                            {currency(line.unitPrice)} × {line.quantity} ={" "}
-                            <span className="font-semibold text-on-surface">
-                              {currency(line.unitPrice * line.quantity)}
-                            </span>
-                          </p>
+                          {line.discount ? (
+                            <p className="text-xs text-on-surface-variant">
+                              <span className="line-through">{currency(line.unitPrice)}</span>{" "}
+                              <span className="font-semibold text-on-surface">
+                                {currency(effectiveUnitPrice(line.unitPrice, line.discount))}
+                              </span>{" "}
+                              × {line.quantity} ={" "}
+                              <span className="font-semibold text-on-surface">
+                                {currency(effectiveUnitPrice(line.unitPrice, line.discount) * line.quantity)}
+                              </span>{" "}
+                              <span className="rounded-full bg-secondary/15 px-2 py-0.5 font-bold text-secondary">
+                                {line.discount.kind === "CORTESIA"
+                                  ? "CORTESÍA"
+                                  : line.discount.type === "PERCENT"
+                                    ? `Desc. −${line.discount.value}%`
+                                    : `Desc. −${currency(line.discount.value)}`}
+                              </span>
+                            </p>
+                          ) : (
+                            <p className="text-xs text-on-surface-variant">
+                              {currency(line.unitPrice)} × {line.quantity} ={" "}
+                              <span className="font-semibold text-on-surface">
+                                {currency(line.unitPrice * line.quantity)}
+                              </span>
+                            </p>
+                          )}
+                          {activeTab.status === "PENDIENTE" && line.variantId !== "custom" && (
+                            <div className="mt-1.5 flex items-center gap-3">
+                              {line.discount ? (
+                                <button
+                                  onClick={() => {
+                                    setDiscountInitialKind(line.discount?.kind ?? "DESCUENTO_NORMAL");
+                                    setDiscountLineKey(line.key);
+                                  }}
+                                  className="text-xs font-semibold text-primary hover:underline"
+                                >
+                                  {line.discount.kind === "CORTESIA" ? "Editar cortesía" : "Editar descuento"}
+                                </button>
+                              ) : (
+                                <>
+                                  <button
+                                    onClick={() => {
+                                      setDiscountInitialKind("DESCUENTO_NORMAL");
+                                      setDiscountLineKey(line.key);
+                                    }}
+                                    className="text-xs font-semibold text-primary hover:underline"
+                                  >
+                                    Aplicar descuento
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      setDiscountInitialKind("CORTESIA");
+                                      setDiscountLineKey(line.key);
+                                    }}
+                                    className="text-xs font-semibold text-secondary hover:underline"
+                                  >
+                                    Marcar como cortesía
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         {activeTab.status === "PENDIENTE" ? (
@@ -746,6 +849,18 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
 
               {/* Summary and Pay */}
               <div className="border-t border-outline-variant pt-3">
+                <div className="space-y-1 text-sm">
+                  <div className="flex justify-between text-on-surface-variant">
+                    <span>Subtotal</span>
+                    <span>{currency(tabSummary?.subtotal ?? activeTab.total)}</span>
+                  </div>
+                  {(tabSummary?.discountAmount ?? 0) > 0 && (
+                    <div className="flex justify-between text-on-surface-variant">
+                      <span>Cortesías y descuentos</span>
+                      <span>−{currency(tabSummary?.discountAmount ?? 0)}</span>
+                    </div>
+                  )}
+                </div>
                 <div className="flex justify-between text-xl font-bold text-on-surface">
                   <span>Total</span>
                   <span className={activeTab.status === "PAGADA" ? "text-emerald-500" : "text-amber-500"}>
@@ -983,6 +1098,27 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
         </div>
       )}
 
+      {discountLineKey &&
+        activeTab &&
+        (() => {
+          const line = activeTab.lines.find((l) => l.key === discountLineKey);
+          if (!line || line.variantId === "custom") return null;
+          return (
+            <ItemDiscountModal
+              productLabel={
+                line.variantName !== "Único"
+                  ? `${line.productName} (${line.variantName})`
+                  : line.productName
+              }
+              unitPrice={line.unitPrice}
+              initialDiscount={line.discount ?? null}
+              initialKind={discountInitialKind}
+              onApply={(discount) => void applyLineDiscount(discount)}
+              onClose={() => setDiscountLineKey(null)}
+            />
+          );
+        })()}
+
       {/* Modal: Settle / Pay Tab */}
       {paymentOpen && activeTab && (
         <PendingTabPaymentModal
@@ -990,6 +1126,8 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
           branchId={branchId}
           branchName={branch?.name ?? "Tequilitros"}
           isOnline={isOnline}
+          discountLimitPercent={discountLimitPercent}
+          managers={managers}
           onClose={() => setPaymentOpen(false)}
           onSuccess={async (receipt) => {
             // H5: si el cobro se encoló offline, la cuenta queda
@@ -999,7 +1137,7 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
               ? {
                   ...activeTab,
                   status: "EN_CONCILIACION",
-                  paymentMethod: receipt.payments[0]?.method ?? "EFECTIVO",
+                  paymentMethod: receipt.payments[0]?.method ?? (receipt.total <= 0 ? "CORTESIA" : "EFECTIVO"),
                   saleId: receipt.saleId,
                   saleCode: receipt.saleCode,
                   syncError: null,
@@ -1008,7 +1146,7 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
                   ...activeTab,
                   status: "PAGADA",
                   paidAt: new Date().toISOString(),
-                  paymentMethod: receipt.payments[0]?.method ?? "EFECTIVO",
+                  paymentMethod: receipt.payments[0]?.method ?? (receipt.total <= 0 ? "CORTESIA" : "EFECTIVO"),
                   saleId: receipt.saleId,
                   saleCode: receipt.saleCode,
                   syncError: null,
@@ -1053,6 +1191,8 @@ function PendingTabPaymentModal({
   branchId,
   branchName,
   isOnline,
+  discountLimitPercent,
+  managers,
   onClose,
   onSuccess,
 }: {
@@ -1060,6 +1200,8 @@ function PendingTabPaymentModal({
   branchId: string;
   branchName: string;
   isOnline: boolean;
+  discountLimitPercent: number | null;
+  managers: { id: string; name: string }[];
   onClose: () => void;
   onSuccess: (receipt: ReceiptData) => Promise<void>;
 }) {
@@ -1074,6 +1216,11 @@ function PendingTabPaymentModal({
   const [currentPrices, setCurrentPrices] = useState<Map<string, number> | null>(null);
   const [confirmedTotal, setConfirmedTotal] = useState<number | null>(null);
   const effectiveTotal = confirmedTotal ?? tab.total;
+  const isFree = effectiveTotal <= 0;
+  const needsAuthorization = linesExceedDiscountLimit(tab.lines, discountLimitPercent);
+  const [authManagerId, setAuthManagerId] = useState("");
+  const [authPin, setAuthPin] = useState("");
+  const authReady = !needsAuthorization || (Boolean(authManagerId) && authPin.length === 4);
 
   const numAmount = Number(amount) || 0;
   const numCashReceived = Number(cashReceived) || 0;
@@ -1099,10 +1246,10 @@ function PendingTabPaymentModal({
       );
       setPriceDiffs(diffs);
       if (diffs.length > 0) {
-        const newTotal = tab.lines.reduce(
-          (sum, line) => sum + (prices.get(line.variantId) ?? line.unitPrice) * line.quantity,
-          0,
-        );
+        const newTotal = summarizeLines(
+          tab.lines,
+          (line) => prices.get(line.variantId) ?? line.unitPrice,
+        ).total;
         setCurrentPrices(prices);
         setConfirmedTotal(newTotal);
         setAmount(newTotal.toFixed(2));
@@ -1117,12 +1264,18 @@ function PendingTabPaymentModal({
 
   async function submit() {
     if (!(await checkPriceChanges())) return;
-    if (!(numAmount > 0) || Math.abs(numAmount - effectiveTotal) >= 0.01) {
-      setError("El pago debe cubrir exactamente el monto de la cuenta.");
-      return;
+    if (!isFree) {
+      if (!(numAmount > 0) || Math.abs(numAmount - effectiveTotal) >= 0.01) {
+        setError("El pago debe cubrir exactamente el monto de la cuenta.");
+        return;
+      }
+      if (method === "EFECTIVO" && numCashReceived < numAmount) {
+        setError("El efectivo recibido no puede ser menor al total.");
+        return;
+      }
     }
-    if (method === "EFECTIVO" && numCashReceived < numAmount) {
-      setError("El efectivo recibido no puede ser menor al total.");
+    if (needsAuthorization && !navigator.onLine) {
+      setError("Las cuentas que requieren autorización de gerente necesitan conexión.");
       return;
     }
 
@@ -1136,24 +1289,18 @@ function PendingTabPaymentModal({
       branchId,
       inventoryMode: "v2" as const,
       discountReason: `Cuenta pendiente: ${tab.customerName}`,
-      items: tab.lines.map((line) =>
-        line.variantId === "custom"
-          ? {
-              isCustom: true as const,
-              description: line.productName || "Cobro personalizado",
-              amount: line.unitPrice,
-              quantity: line.quantity,
-            }
-          : {
-              variantId: line.variantId,
-              quantity: line.quantity,
-            },
-      ),
-      payments: [{ method, amount: numAmount }],
+      ...(needsAuthorization ? { authorization: { managerId: authManagerId, pin: authPin } } : {}),
+      items: buildOpenAccountSaleItems(tab.lines),
+      payments: settlePayments(effectiveTotal, method),
     };
 
+    const receiptSummary = summarizeLines(
+      tab.lines,
+      (line) => currentPrices?.get(line.variantId) ?? line.unitPrice,
+    );
     const receiptItems = tab.lines.map((l) => {
-      const unitPrice = currentPrices?.get(l.variantId) ?? l.unitPrice;
+      const usedPrice = currentPrices?.get(l.variantId) ?? l.unitPrice;
+      const unitPrice = effectiveUnitPrice(usedPrice, l.discount ?? null);
       return {
         name: `${l.productName}${l.variantName !== "Único" ? ` (${l.variantName})` : ""}`,
         quantity: l.quantity,
@@ -1177,12 +1324,12 @@ function PendingTabPaymentModal({
           branchName,
           date: new Date().toLocaleString("es-MX"),
           items: receiptItems,
-          subtotal: effectiveTotal,
-          discountAmount: 0,
+          subtotal: receiptSummary.subtotal,
+          discountAmount: receiptSummary.discountAmount,
           total: effectiveTotal,
-          payments: [{ method, amount: numAmount }],
-          cashReceived: method === "EFECTIVO" ? numCashReceived : null,
-          change: method === "EFECTIVO" ? change : null,
+          payments: settlePayments(effectiveTotal, method),
+          cashReceived: !isFree && method === "EFECTIVO" ? numCashReceived : null,
+          change: !isFree && method === "EFECTIVO" ? change : null,
           isOffline: true,
         };
 
@@ -1209,18 +1356,18 @@ function PendingTabPaymentModal({
         date: new Date().toLocaleString("es-MX"),
         cashierName: saleData.soldBy?.name,
         items: receiptItems,
-        subtotal: effectiveTotal,
-        discountAmount: 0,
+        subtotal: receiptSummary.subtotal,
+        discountAmount: receiptSummary.discountAmount,
         total: effectiveTotal,
-        payments: [{ method, amount: numAmount }],
-        cashReceived: method === "EFECTIVO" ? numCashReceived : null,
-        change: method === "EFECTIVO" ? change : null,
+        payments: settlePayments(effectiveTotal, method),
+        cashReceived: !isFree && method === "EFECTIVO" ? numCashReceived : null,
+        change: !isFree && method === "EFECTIVO" ? change : null,
         isOffline: false,
       };
 
       await onSuccess(receipt);
     } catch (caught) {
-      if (caught instanceof TypeError || !navigator.onLine) {
+      if (!needsAuthorization && (caught instanceof TypeError || !navigator.onLine)) {
         try {
           await enqueueOperation({
             id: operationId,
@@ -1235,12 +1382,12 @@ function PendingTabPaymentModal({
             branchName,
             date: new Date().toLocaleString("es-MX"),
             items: receiptItems,
-            subtotal: effectiveTotal,
-            discountAmount: 0,
+            subtotal: receiptSummary.subtotal,
+            discountAmount: receiptSummary.discountAmount,
             total: effectiveTotal,
-            payments: [{ method, amount: numAmount }],
-            cashReceived: method === "EFECTIVO" ? numCashReceived : null,
-            change: method === "EFECTIVO" ? change : null,
+            payments: settlePayments(effectiveTotal, method),
+            cashReceived: !isFree && method === "EFECTIVO" ? numCashReceived : null,
+            change: !isFree && method === "EFECTIVO" ? change : null,
             isOffline: true,
           };
 
@@ -1270,6 +1417,43 @@ function PendingTabPaymentModal({
         </div>
 
         <p className="mb-4 text-center text-3xl font-bold text-on-surface">{currency(effectiveTotal)}</p>
+
+        {needsAuthorization && (
+          <div className="mb-3 space-y-3 rounded-xl border border-secondary/40 bg-secondary/10 p-3">
+            <p className="text-xs font-semibold text-secondary">
+              Este descuento/cortesía supera tu límite. Un gerente o administrador debe
+              autorizarlo con su PIN en este dispositivo.
+            </p>
+            <select
+              value={authManagerId}
+              onChange={(e) => setAuthManagerId(e.target.value)}
+              className="w-full rounded-xl border border-outline-variant bg-surface-container px-3 py-2.5 text-sm text-on-surface outline-none focus:border-primary"
+            >
+              <option value="">Selecciona quién autoriza</option>
+              {managers.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={4}
+              placeholder="PIN de 4 dígitos"
+              value={authPin}
+              onChange={(e) => setAuthPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+              className="w-full rounded-xl border border-outline-variant bg-surface-container px-3 py-2.5 text-center text-sm tracking-[0.5em] text-on-surface outline-none focus:border-primary"
+            />
+          </div>
+        )}
+
+        {isFree ? (
+          <p className="mb-3 rounded-xl border border-tertiary-fixed-dim/40 bg-tertiary-fixed-dim/10 p-3 text-center text-sm font-semibold text-tertiary-fixed-dim">
+            Sin cobro — la cortesía/descuento cubre el total de la cuenta
+          </p>
+        ) : (
+          <>
 
         <label className="mb-3 block text-xs font-semibold text-on-surface-variant">
           Método de pago
@@ -1330,6 +1514,9 @@ function PendingTabPaymentModal({
           </div>
         )}
 
+          </>
+        )}
+
         {priceDiffs && priceDiffs.length > 0 && (
           <div className="mb-3 rounded-xl bg-amber-500/10 p-3 text-sm text-amber-600 dark:text-amber-400">
             <p className="font-bold">
@@ -1355,16 +1542,18 @@ function PendingTabPaymentModal({
         {error && <p className="mb-3 rounded-xl bg-error/10 p-3 text-sm text-error">{error}</p>}
 
         <button
-          disabled={submitting}
+          disabled={submitting || !authReady}
           onClick={() => void submit()}
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-3 text-sm font-bold text-on-primary shadow-sm transition hover:scale-[1.01] disabled:opacity-40"
         >
           <CheckIcon className="h-4 w-4" />
           {submitting
             ? "Guardando cobro…"
-            : priceDiffs && priceDiffs.length > 0
-              ? "Confirmar y cobrar con precios vigentes"
-              : "Confirmar cobro y cerrar cuenta"}
+            : isFree
+              ? "Cerrar cuenta sin cobro"
+              : priceDiffs && priceDiffs.length > 0
+                ? "Confirmar y cobrar con precios vigentes"
+                : "Confirmar cobro y cerrar cuenta"}
         </button>
       </div>
     </div>
