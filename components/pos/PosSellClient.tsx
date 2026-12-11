@@ -1291,7 +1291,7 @@ export default function PosSellClient({
                     )}
                   </div>
 
-                  {shouldShowLineDiscountActions({ isCustom: line.isCustom, expanded }) && (
+                  {!line.isCustom && shouldShowLineDiscountActions({ isCustom: line.isCustom, expanded }) && (
                     <div className="mt-1.5 flex items-center gap-3">
                       <button
                         onClick={() => {
