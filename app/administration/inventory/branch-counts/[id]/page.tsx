@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import CountItemsList from "./CountItemsList";
 import CloseCountButton from "./CloseCountButton";
+import DiscardCountButton from "./DiscardCountButton";
 import AddCountProduct from "./AddCountProduct";
 import { formatDateOnly } from "@/lib/dateOnly";
 import { getAccessibleBranchIds, requireInventoryCountCaptureAccess } from "@/lib/auth";
@@ -12,6 +13,7 @@ import { buildInventoryCountItemClientView } from "@/lib/inventory/countPresenta
 import { calculateWeeklyCountFlow, type WeeklyCountFlow, type WeeklyFlowMovement } from "@/lib/inventory/weeklyCountFlow";
 import { formatBusinessDateTime } from "@/lib/dateTime";
 import { inventoryCountTypeLabel, isProductIncludedInInventoryCount } from "@/lib/inventory/countScope";
+import { INVENTORY_COUNT_DISCARD_ACTION, INVENTORY_COUNT_DISCARD_ENTITY_TYPE } from "@/lib/inventory/countDiscard";
 import { resolveInventoryCountUnitCost } from "@/lib/accounting/inventoryCost";
 import { isPotentialInventoryCountOutlier, isImplausibleInventoryIncrease, countAmountInPesos } from "@/lib/inventory/countAudit";
 
@@ -47,6 +49,28 @@ export default async function CountDetailPage({
   if (count.countType !== "WEEKLY" && (!isInventoryCountCaptureRole(user.role) || (user.role !== "ADMIN" && count.status !== "BORRADOR"))) {
     notFound();
   }
+
+  const discardEvent = count.status === "ANULADO"
+    ? await prisma.auditEvent.findFirst({
+        where: {
+          action: INVENTORY_COUNT_DISCARD_ACTION,
+          entityType: INVENTORY_COUNT_DISCARD_ENTITY_TYPE,
+          entityId: count.id,
+        },
+        orderBy: { createdAt: "desc" },
+        select: { actorId: true, createdAt: true, metadata: true },
+      })
+    : null;
+  const discardActor = discardEvent?.actorId
+    ? await prisma.user.findUnique({
+        where: { id: discardEvent.actorId },
+        select: { name: true, username: true },
+      })
+    : null;
+  const discardMetadata = discardEvent?.metadata && typeof discardEvent.metadata === "object" && !Array.isArray(discardEvent.metadata)
+    ? (discardEvent.metadata as Record<string, unknown>)
+    : null;
+  const discardReason = typeof discardMetadata?.reason === "string" ? discardMetadata.reason : null;
 
   const editable = count.status === "BORRADOR";
   const missingProducts = editable
@@ -182,6 +206,15 @@ export default async function CountDetailPage({
           </p>
         )}
 
+        {count.status === "ANULADO" && (
+          <p className="-mt-5 text-sm text-on-surface-variant">
+            Descartado {discardEvent ? formatBusinessDateTime(discardEvent.createdAt) : "sin fecha registrada"}
+            {discardActor ? ` · ${discardActor.name} (${discardActor.username})` : ""}
+            {discardReason ? ` · Motivo: ${discardReason}` : ""}
+            {` · ID ${count.id}`}
+          </p>
+        )}
+
         {isAdmin && count.status === "CERRADO" && (
           <div className="rounded-2xl border border-outline-variant bg-surface-container p-5">
             <p className="text-sm font-semibold text-on-surface">Conciliación del conteo físico</p>
@@ -252,6 +285,8 @@ export default async function CountDetailPage({
         )}
 
         {editable && (user.role === "ADMIN" || count.countType === "WEEKLY") && <CloseCountButton countId={count.id} operationId={generateOperationId()} />}
+
+        {editable && user.role === "ADMIN" && <DiscardCountButton countId={count.id} />}
       </div>
     </main>
   );
