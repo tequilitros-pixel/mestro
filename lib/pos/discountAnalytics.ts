@@ -54,12 +54,16 @@ export async function getDiscountAnalytics({
   branchIds,
   selectedBranchId,
   user,
+  soldById,
 }: {
   mode: DiscountReportMode;
   from: Date;
   branchIds: string[] | null;
   selectedBranchId: string;
   user: RlsUser;
+  /** Sin permiso de reportes de ventas, el reporte se limita a las
+   * ventas cobradas por este usuario. */
+  soldById?: string;
 }): Promise<DiscountAnalytics> {
   const accessibleIds = branchIds ?? undefined;
   const filteredIds = selectedBranchId
@@ -79,6 +83,7 @@ export async function getDiscountAnalytics({
       status: "COMPLETADA",
       createdAt: { gte: from },
       ...(filteredIds ? { branchId: { in: filteredIds } } : {}),
+      ...(soldById ? { soldById } : {}),
       OR: [
         { items: { some: { discountKind: kind } } },
         ...(mode === "products" ? [{ discountKind: "DESCUENTO_NORMAL" as const }] : []),

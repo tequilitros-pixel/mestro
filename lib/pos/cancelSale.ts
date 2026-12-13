@@ -26,7 +26,7 @@ export async function cancelPosSaleAtomic(input: {
       include: {
         items: { include: { variant: { include: { ingredients: true } } } },
         payments: true,
-        cashCut: { select: { id: true, status: true, eventId: true, eventStockIsolated: true } },
+        cashCut: { select: { id: true, status: true, responsibleId: true, eventId: true, eventStockIsolated: true } },
       },
     });
     if (!sale) return { kind: "not_found" as const };
@@ -42,6 +42,15 @@ export async function cancelPosSaleAtomic(input: {
     if (sale.status === "CANCELADA") return { kind: "duplicate" as const, sale };
     if (sale.cashCut.status !== "ABIERTO" && input.user.role !== "ADMIN") {
       return { kind: "closed_cut" as const };
+    }
+    // Un encargado solo cancela ventas de su propio corte (que en este
+    // punto sigue abierto; si estuviera cerrado ya salió por closed_cut).
+    // GERENTE y ADMIN conservan la cancelación en toda su sucursal.
+    if (
+      input.user.role === "ENCARGADO" &&
+      sale.cashCut.responsibleId !== input.user.id
+    ) {
+      return { kind: "not_own_cut" as const };
     }
 
     const resolutionType = input.resolutionType ?? "CANCELACION";

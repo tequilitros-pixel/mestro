@@ -9,6 +9,10 @@ import {
   type EventSalesRow,
   type EventSalesTotals,
 } from "@/lib/pos/eventSales";
+import {
+  salesReadScopeFilter,
+  type SalesReadScope,
+} from "@/lib/pos/salesReadScope";
 
 type Tx = Prisma.TransactionClient;
 
@@ -91,6 +95,7 @@ export async function getEventSalesReport(
     allowedBranchIds: string[] | null;
     dateFrom: string;
     dateTo: string;
+    scope: SalesReadScope;
   },
 ): Promise<EventSalesReport> {
   const rangeStart = businessDayStart(input.dateFrom);
@@ -98,6 +103,15 @@ export async function getEventSalesReport(
   const branchFilter = input.allowedBranchIds
     ? { in: input.allowedBranchIds }
     : undefined;
+  // Sin permiso de reportes, el reporte solo abarca el corte abierto
+  // propio del usuario (o ninguno): nunca cortes ni eventos ajenos.
+  const scopeFilter = salesReadScopeFilter(input.scope);
+  const seedCutFilter =
+    input.scope.kind === "ownCut"
+      ? { id: input.scope.cashCutId }
+      : input.scope.kind === "none"
+        ? { id: { in: [] as string[] } }
+        : {};
 
   const [sales, eventCuts] = await Promise.all([
     tx.posSale.findMany({
@@ -105,6 +119,7 @@ export async function getEventSalesReport(
         status: "COMPLETADA",
         createdAt: { gte: rangeStart, lt: rangeEnd },
         ...(branchFilter ? { branchId: branchFilter } : {}),
+        ...scopeFilter,
       },
       select: {
         id: true,
@@ -121,6 +136,7 @@ export async function getEventSalesReport(
       where: {
         eventId: { not: null },
         ...(branchFilter ? { branchId: branchFilter } : {}),
+        ...seedCutFilter,
         OR: [
           {
             date: {

@@ -6,6 +6,7 @@ import {
   type EventSummary,
 } from "@/lib/pos/eventSummary";
 import type { EventSalesCut, EventSalesEvent } from "@/lib/pos/eventSales";
+import type { SalesReadScope } from "@/lib/pos/salesReadScope";
 
 type Tx = Prisma.TransactionClient;
 
@@ -84,11 +85,17 @@ function mapCut(cut: CutRecord): EventSalesCut {
  * corte ciego igual que el reporte por evento.
  *
  * Regresa null si el evento no existe o si ninguno de sus cortes está en
- * una sucursal accesible para el usuario.
+ * una sucursal accesible para el usuario. Sin permiso de reportes, el
+ * alcance limita los cortes a su corte abierto propio: si ese corte no
+ * pertenece al evento, también regresa null.
  */
 export async function getEventSummary(
   tx: Tx,
-  input: { allowedBranchIds: string[] | null; eventId: string },
+  input: {
+    allowedBranchIds: string[] | null;
+    eventId: string;
+    scope: SalesReadScope;
+  },
 ): Promise<EventSummary | null> {
   const branchFilter = input.allowedBranchIds
     ? { in: input.allowedBranchIds }
@@ -104,11 +111,18 @@ export async function getEventSummary(
     where: {
       eventId: input.eventId,
       ...(branchFilter ? { branchId: branchFilter } : {}),
+      ...(input.scope.kind === "ownCut"
+        ? { id: input.scope.cashCutId }
+        : input.scope.kind === "none"
+          ? { id: { in: [] as string[] } }
+          : {}),
     },
     select: cutSelect,
     orderBy: [{ date: "asc" }, { openedAt: "asc" }],
   });
-  if (input.allowedBranchIds && cuts.length === 0) return null;
+  if (cuts.length === 0 && (input.allowedBranchIds || input.scope.kind !== "branch")) {
+    return null;
+  }
 
   const sales =
     cuts.length === 0
