@@ -122,6 +122,10 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     modules: [
       { key: "/pos", label: "Vender" },
       { key: "/pos/sales", label: "Transacciones y ventas resumen" },
+      {
+        key: "/pos/sales/reports",
+        label: "Reportes de ventas (toda la sucursal)",
+      },
     ],
   },
   {

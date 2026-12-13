@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getSalesReadScope } from "@/lib/pos/salesReadScope";
 import { withRlsContext } from "@/lib/rls";
 import { ChevronLeftIcon } from "@/components/ui/icons";
 import PrintReceiptButton from "./PrintReceiptButton";
@@ -52,6 +53,15 @@ export default async function PosReceiptPage({
       where: { userId: user.id, branchId: sale.branchId },
     });
     if (!hasAccess) redirect("/pos/sales");
+  }
+
+  // Sin permiso de reportes, el recibo solo es visible si la venta es
+  // del corte abierto propio del usuario.
+  const scope = await getSalesReadScope(user);
+  if (scope.kind !== "branch") {
+    if (scope.kind === "none" || sale.cashCutId !== scope.cashCutId) {
+      redirect("/pos/sales");
+    }
   }
 
   return (

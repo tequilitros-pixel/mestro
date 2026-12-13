@@ -10,6 +10,7 @@ import type {
   EventSummarySize,
 } from "@/lib/pos/eventSummary";
 import { getEventSummary } from "@/lib/pos/eventSummaryReport";
+import { getSalesReadScope } from "@/lib/pos/salesReadScope";
 import { withRlsContext } from "@/lib/rls";
 
 const PAYMENT_LABELS: Record<string, string> = {
@@ -76,13 +77,14 @@ export default async function EventSummaryPage({
 }: {
   params: Promise<{ eventId: string }>;
 }) {
-  const user = await getCurrentUserWithAnyModuleAccess(["/pos", "/pos/sales"]);
+  const user = await getCurrentUserWithAnyModuleAccess(["/pos/sales"]);
   if (!user) redirect("/profile");
 
   const { eventId } = await params;
   const allowedBranchIds = await getAccessibleBranchIds();
+  const scope = await getSalesReadScope(user);
   const summary = await withRlsContext(user, (tx) =>
-    getEventSummary(tx, { allowedBranchIds, eventId }),
+    getEventSummary(tx, { allowedBranchIds, eventId, scope }),
   );
   if (!summary) notFound();
 

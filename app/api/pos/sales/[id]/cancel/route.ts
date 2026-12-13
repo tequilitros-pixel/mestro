@@ -31,5 +31,6 @@ export async function POST(
   const result = await cancelPosSaleAtomic({ saleId: id, user, reason: cancelReason || null, operationId });
   if (result.kind === "not_found") return NextResponse.json({ error: "Venta no encontrada" }, { status: 404 });
   if (result.kind === "closed_cut") return NextResponse.json({ error: "El corte de caja de esta venta ya está cerrado. Solo un administrador puede cancelarla." }, { status: 403 });
+  if (result.kind === "not_own_cut") return NextResponse.json({ error: "Solo puedes cancelar ventas de tu propio corte abierto." }, { status: 403 });
   return NextResponse.json({ ...result.sale, duplicate: result.kind === "duplicate" });
 }

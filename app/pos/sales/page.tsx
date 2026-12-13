@@ -3,12 +3,19 @@ import { getAccessibleBranchIds, getCurrentUserWithAnyModuleAccess } from "@/lib
 import { prisma } from "@/lib/prisma";
 import SalesDashboardClient from "@/components/pos/SalesDashboardClient";
 import { addDaysToDateOnly, businessDayStart, todayDateOnly } from "@/lib/dateOnly";
+import {
+  getSalesReadScope,
+  salesReadScopeFilter,
+} from "@/lib/pos/salesReadScope";
 import { withRlsContext } from "@/lib/rls";
 
 export default async function PosSalesPage() {
-  const user = await getCurrentUserWithAnyModuleAccess(["/pos", "/pos/sales"]);
+  const user = await getCurrentUserWithAnyModuleAccess(["/pos/sales"]);
   if (!user) redirect("/profile");
   const allowedBranchIds = await getAccessibleBranchIds();
+  // Sin permiso de reportes, la carga inicial solo trae el corte abierto
+  // propio (o nada), igual que la analítica que pide el cliente después.
+  const scopeFilter = salesReadScopeFilter(await getSalesReadScope(user));
 
   const branches = await prisma.branch.findMany({
     where: {
@@ -30,6 +37,7 @@ export default async function PosSalesPage() {
       where: {
         branchId: branchFilter,
         createdAt: { gte: startOfToday, lt: startOfTomorrow },
+        ...scopeFilter,
       },
       include: {
         branch: { select: { id: true, name: true } },
@@ -50,6 +58,7 @@ export default async function PosSalesPage() {
         branchId: branchFilter,
         createdAt: { gte: startOfToday, lt: startOfTomorrow },
         status: "COMPLETADA",
+        ...scopeFilter,
       },
       select: {
         id: true,

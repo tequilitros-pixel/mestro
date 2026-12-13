@@ -6,6 +6,7 @@ import {
   getDiscountAnalytics,
   type DiscountReportMode,
 } from "@/lib/pos/discountAnalytics";
+import { userHasSalesReportsAccess } from "@/lib/pos/salesReadScope";
 import { addBusinessDays, businessDayStart, formatBusinessDateOnly } from "@/lib/dateTime";
 
 const MODES = new Set<DiscountReportMode>(["courtesies", "employees", "products"]);
@@ -44,12 +45,17 @@ export default async function DiscountReportPage({
   const validBranchId = branches.some((branch) => branch.id === branchId) ? branchId : "";
   const from = businessDayStart(addBusinessDays(formatBusinessDateOnly(new Date()), -(days - 1)));
 
+  // Sin permiso de reportes de ventas, el reporte solo incluye las
+  // ventas cobradas por el propio usuario.
+  const seesAllSales = await userHasSalesReportsAccess(user);
+
   const analytics = await getDiscountAnalytics({
     mode,
     from,
     branchIds: allowedBranchIds,
     selectedBranchId: validBranchId,
     user,
+    ...(seesAllSales ? {} : { soldById: user.id }),
   });
 
   return (

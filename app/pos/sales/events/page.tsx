@@ -10,6 +10,7 @@ import {
 } from "@/lib/dateOnly";
 import { formatBusinessDateTime, formatCivilDate } from "@/lib/dateTime";
 import { getEventSalesReport } from "@/lib/pos/eventSalesReport";
+import { getSalesReadScope } from "@/lib/pos/salesReadScope";
 import type {
   EventSalesCutSummary,
   EventSalesPaymentTotal,
@@ -62,7 +63,7 @@ export default async function EventSalesPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const user = await getCurrentUserWithAnyModuleAccess(["/pos", "/pos/sales"]);
+  const user = await getCurrentUserWithAnyModuleAccess(["/pos/sales"]);
   if (!user) redirect("/profile");
 
   const params = await searchParams;
@@ -72,8 +73,9 @@ export default async function EventSalesPage({
   if (dateFrom > dateTo) [dateFrom, dateTo] = [dateTo, dateFrom];
 
   const allowedBranchIds = await getAccessibleBranchIds();
+  const scope = await getSalesReadScope(user);
   const report = await withRlsContext(user, (tx) =>
-    getEventSalesReport(tx, { allowedBranchIds, dateFrom, dateTo }),
+    getEventSalesReport(tx, { allowedBranchIds, dateFrom, dateTo, scope }),
   );
 
   const quickRanges = [
