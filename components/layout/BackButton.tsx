@@ -24,7 +24,7 @@ export default function BackButton() {
       className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-semibold text-on-surface-variant transition duration-150 ease-out hover:scale-[1.04] active:scale-[0.97] hover:bg-surface-container hover:text-on-surface"
     >
       <ChevronLeftIcon className="h-4 w-4" />
-      Regresar
+      <span className="hidden sm:inline">Regresar</span>
     </button>
   );
 }

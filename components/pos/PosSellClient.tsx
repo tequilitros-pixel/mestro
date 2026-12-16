@@ -1071,7 +1071,7 @@ export default function PosSellClient({
           )}
 
           {activeCategory && (
-            <div className={`grid auto-rows-fr gap-2 ${expanded ? "grid-cols-[repeat(auto-fill,minmax(min(100%,8.5rem),1fr))]" : "grid-cols-[repeat(auto-fill,minmax(min(100%,6.25rem),1fr))]"}`}>
+            <div className={`grid auto-rows-fr gap-2 ${expanded ? "grid-cols-[repeat(auto-fill,minmax(min(100%,8.5rem),1fr))]" : "grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] sm:grid-cols-[repeat(auto-fill,minmax(min(100%,6.25rem),1fr))]"}`}>
               {activeCategory.products.map((product) => (
                 <button
                   key={product.id}
