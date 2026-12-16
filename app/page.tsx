@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { getUserModuleKeys } from "@/app/actions/permissions";
@@ -8,6 +8,7 @@ import {
   getModuleKeyForPath,
   isAdminOnlyPath,
 } from "@/lib/permission-modules";
+import AgaveBackdrop from "@/components/ui/AgaveBackdrop";
 import { getActiveProcesses } from "@/lib/brain/data/getActiveProcesses";
 import { getRecordingStatus } from "@/lib/brain/getRecordingStatus";
 import { prisma } from "@/lib/prisma";
@@ -140,7 +141,9 @@ export default async function HomePage() {
         description="Lotes, cocción, molienda, fermentación y destilación."
         href="/plant"
         status={activeProcesses > 0 ? "Operando" : "Disponible"}
-        image="/images/agave-destileria.jpg"
+        imageNode={
+          <AgaveBackdrop className="absolute inset-0 h-full w-full" />
+        }
         featured
       />
     ),
@@ -229,7 +232,7 @@ export default async function HomePage() {
         <section className="relative mb-8 overflow-hidden rounded-2xl border border-outline-variant">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/images/el-colotlense-hero.jpg"
+            src="/tequilitros/reposado.jpg"
             alt=""
             className="absolute inset-0 h-full w-full object-cover"
           />
@@ -445,6 +448,7 @@ function ModuleCard({
   status,
   featured = false,
   image,
+  imageNode,
 }: {
   icon: ComponentType<IconProps>;
   eyebrow: string;
@@ -454,6 +458,7 @@ function ModuleCard({
   status: string;
   featured?: boolean;
   image?: string;
+  imageNode?: ReactNode;
 }) {
   return (
     <Link
@@ -462,14 +467,20 @@ function ModuleCard({
         featured ? "min-h-[200px] sm:col-span-1" : "min-h-[160px]"
       }`}
     >
-      {image && (
-        <div className="relative h-36 w-full shrink-0 sm:h-44">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={image}
-            alt=""
-            className="absolute inset-0 h-full w-full object-cover"
-          />
+      {(image || imageNode) && (
+        <div className="relative h-36 w-full shrink-0 overflow-hidden sm:h-44">
+          {image ? (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={image}
+                alt=""
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+            </>
+          ) : (
+            imageNode
+          )}
           <div className="absolute inset-0 bg-gradient-to-t from-surface-container via-surface-container/25 to-transparent" />
         </div>
       )}
