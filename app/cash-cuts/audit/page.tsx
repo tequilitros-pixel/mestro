@@ -79,7 +79,7 @@ export default function AuditPage() {
   return (
     <div className="p-6 space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-on-surface">Auditoría</h1>
+        <h1 className="text-2xl font-bold text-on-surface">Auditoría de caja</h1>
         <p className="text-sm text-on-surface-variant">
           Historial de creación, ediciones y cierres de cortes de caja: quién hizo qué y cuándo.
         </p>

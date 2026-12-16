@@ -111,8 +111,8 @@ export const MAIN_MODULES: MainModule[] = [
     module: "home",
   },
   {
-    href: "/lots",
-    label: "Proceso de Producción",
+    href: "/plant",
+    label: "Producción",
     shortLabel: "Producción",
     icon: FactoryIcon,
     iconVariant: "blueDeep",
@@ -120,7 +120,7 @@ export const MAIN_MODULES: MainModule[] = [
   },
   {
     href: "/liquors",
-    label: "Elaboración de Licores",
+    label: "Licores",
     shortLabel: "Licores",
     icon: MartiniIcon,
     iconVariant: "purple",
@@ -143,7 +143,7 @@ export const MAIN_MODULES: MainModule[] = [
     module: "accounting",
   },
   {
-    href: "/administration",
+    href: "/administration/inventory",
     label: "Inventario",
     shortLabel: "Inventario",
     icon: PackageIcon,
@@ -160,7 +160,7 @@ export const MAIN_MODULES: MainModule[] = [
   },
   {
     href: "/timeclock",
-    label: "Checador y horario",
+    label: "Checador y Horarios",
     shortLabel: "Checador",
     icon: ClockIcon,
     iconVariant: "blue",
@@ -168,7 +168,7 @@ export const MAIN_MODULES: MainModule[] = [
   },
   {
     href: "/cotizador-tequilitros",
-    label: "Cotizar Tequilitros",
+    label: "Cotizador Tequilitros",
     shortLabel: "Cotizador",
     icon: PartyIcon,
     iconVariant: "orange",
@@ -176,8 +176,8 @@ export const MAIN_MODULES: MainModule[] = [
   },
   {
     href: "/administration/personnel",
-    label: "Usuarios y permisos",
-    shortLabel: "Usuarios",
+    label: "Personal",
+    shortLabel: "Personal",
     icon: UsersIcon,
     iconVariant: "purple",
     module: "personnel",
@@ -190,16 +190,16 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
   ],
   production: [
     {
-      href: "/lots",
-      label: "Lotes",
-      icon: PackageIcon,
-      iconVariant: "purple",
-    },
-    {
       href: "/plant",
       label: "Planta",
       icon: FactoryIcon,
       iconVariant: "slate",
+    },
+    {
+      href: "/lots",
+      label: "Lotes de producción",
+      icon: PackageIcon,
+      iconVariant: "purple",
     },
     {
       href: "/cooking",
@@ -238,13 +238,13 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
     },
     {
       href: "/costs",
-      label: "Costos",
+      label: "Centro de Costos",
       icon: CoinsIcon,
       iconVariant: "green",
     },
     {
       href: "/control-room",
-      label: "Sala",
+      label: "Sala de Control",
       icon: BrainIcon,
       iconVariant: "cyan",
     },
@@ -253,7 +253,7 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
   liquors: [
     {
       href: "/liquors",
-      label: "Inicio",
+      label: "Catálogo de productos",
       icon: HomeIcon,
       iconVariant: "blue",
     },
@@ -271,28 +271,22 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
     },
     {
       href: "/liquors/batches",
-      label: "Lotes",
+      label: "Lotes de licores",
       icon: TagIcon,
       iconVariant: "purple",
     },
     {
       href: "/liquors/production",
-      label: "Producción",
+      label: "Producción de licores",
       icon: MartiniIcon,
       iconVariant: "purple",
-      children: [
-        {
-          href: "/liquors/production",
-          label: "Proceso de elaboración",
-          icon: MartiniIcon,
-        },
-        {
-          href: "/liquors/production/labels",
-          label: "Crear etiquetas",
-          icon: PrinterIcon,
-          permissionKey: "/liquors/qr",
-        },
-      ],
+    },
+    {
+      href: "/liquors/production/labels",
+      label: "Crear etiquetas",
+      icon: PrinterIcon,
+      iconVariant: "purple",
+      permissionKey: "/liquors/qr",
     },
     {
       href: "/liquors/bottling",
@@ -302,21 +296,21 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
     },
     {
       href: "/liquors/inventory",
-      label: "Inventario",
+      label: "Inventario de licores",
       icon: PackageIcon,
       iconVariant: "orange",
-    },
-    {
-      href: "/liquors/qr",
-      label: "QR",
-      icon: QrIcon,
-      iconVariant: "slate",
     },
     {
       href: "/liquors/expiration",
       label: "Caducidad",
       icon: CalendarIcon,
       iconVariant: "amber",
+    },
+    {
+      href: "/liquors/qr",
+      label: "Consultar botella (QR)",
+      icon: QrIcon,
+      iconVariant: "slate",
     },
   ],
 
@@ -326,33 +320,27 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
       label: "Inicio",
       icon: HomeIcon,
       iconVariant: "blue",
-    },
-    {
-      href: "/cash-cuts/branches",
-      label: "Sucursales",
-      icon: StoreIcon,
-      iconVariant: "orange",
-    },
-    {
-      href: "/cash-cuts/daily",
-      label: "Cortes",
-      icon: WalletIcon,
-      iconVariant: "green",
+      // La antigua entrada "Cortes" (/cash-cuts/daily) solo redirigía a esta
+      // portada; su permiso sigue cubierto aquí para no quitar visibilidad
+      // a quien solo tenía otorgado /cash-cuts/daily.
+      permissionKey: "/cash-cuts/daily",
+      permissionKeys: ["/cash-cuts", "/cash-cuts/daily"],
     },
     {
       href: "/cash-cuts/dashboard",
-      label: "Control",
+      label: "Panel de caja",
       icon: ChartLineIcon,
+      iconVariant: "green",
+    },
+    {
+      href: "/cash-cuts/expenses",
+      label: "Caja",
+      icon: WalletIcon,
       iconVariant: "green",
       children: [
         {
-          href: "/cash-cuts/dashboard",
-          label: "Dashboard",
-          icon: ChartLineIcon,
-        },
-        {
           href: "/cash-cuts/expenses",
-          label: "Salidas",
+          label: "Salidas de caja",
           icon: UploadIcon,
         },
         {
@@ -365,17 +353,25 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
           label: "Caja fuerte",
           icon: LockIcon,
         },
-        {
-          href: "/cash-cuts/audit",
-          label: "Auditoría",
-          icon: SearchIcon,
-        },
-        {
-          href: "/cash-cuts/history",
-          label: "Historial",
-          icon: ChartBarIcon,
-        },
       ],
+    },
+    {
+      href: "/cash-cuts/audit",
+      label: "Auditoría de caja",
+      icon: SearchIcon,
+      iconVariant: "cyan",
+    },
+    {
+      href: "/cash-cuts/history",
+      label: "Historial de cortes",
+      icon: ChartBarIcon,
+      iconVariant: "blue",
+    },
+    {
+      href: "/cash-cuts/branches",
+      label: "Sucursales de caja",
+      icon: StoreIcon,
+      iconVariant: "orange",
     },
   ],
 
@@ -389,7 +385,7 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
     },
     {
       href: "/pos/sales",
-      label: "Ventas resumen",
+      label: "Resumen de ventas",
       icon: ChartLineIcon,
       iconVariant: "green",
       permissionKeys: ["/pos", "/pos/sales"],
@@ -410,7 +406,7 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
     },
     {
       href: "/pospress/tables",
-      label: "Mesas",
+      label: "Mesas y cuentas abiertas",
       icon: StoreIcon,
       iconVariant: "purple",
       permissionKey: "/pos",
@@ -424,45 +420,45 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
     },
     {
       href: "/pospress/catalog",
-      label: "Editor de productos",
-      icon: PackageIcon,
-      iconVariant: "orange",
-      permissionKey: "/pos",
-    },
-    {
-      href: "/pospress/recipes",
-      label: "Recetas POS",
-      icon: BookIcon,
-      iconVariant: "purple",
-      permissionKey: "/pos",
-    },
-    {
-      href: "/pospress/discounts",
-      label: "Editor de descuentos",
-      icon: TagIcon,
-      iconVariant: "blue",
-      permissionKey: "/pos",
+      label: "Configuración",
+      icon: GearIcon,
+      iconVariant: "slate",
+      children: [
+        {
+          href: "/pospress/catalog",
+          label: "Productos (catálogo)",
+          icon: PackageIcon,
+          permissionKey: "/pos",
+        },
+        {
+          href: "/pospress/recipes",
+          label: "Recetas POS",
+          icon: BookIcon,
+          permissionKey: "/pos",
+        },
+        {
+          href: "/pospress/discounts",
+          label: "Descuentos",
+          icon: TagIcon,
+          permissionKey: "/pos",
+        },
+      ],
     },
   ],
 
   administration: [
     {
-      href: "/administration",
-      label: "Inicio",
+      href: "/administration/inventory",
+      label: "Resumen de inventario",
       icon: HomeIcon,
       iconVariant: "blue",
+      permissionKey: "/administration/inventory/products",
     },
     {
       href: "/administration/inventory/products",
       label: "Productos",
       icon: PackageIcon,
       iconVariant: "orange",
-    },
-    {
-      href: "/administration/inventory/branch-counts/statistics",
-      label: "Dashboard de conteos semanales",
-      icon: ChartLineIcon,
-      iconVariant: "blueDeep",
     },
     {
       href: "/administration/inventory/eventos",
@@ -472,8 +468,13 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
       children: [
         {
           href: "/administration/inventory/eventos",
-          label: "Resumen",
+          label: "Inventario de eventos",
           icon: PartyIcon,
+        },
+        {
+          href: "/administration/inventory/events",
+          label: "Eventos (gestión)",
+          icon: ClipboardIcon,
         },
         {
           href: "/administration/inventory/event-packages",
@@ -485,11 +486,6 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
           label: "Modalidades de equipo",
           icon: ToolboxIcon,
         },
-        {
-          href: "/administration/inventory/events",
-          label: "Eventos",
-          icon: ClipboardIcon,
-        },
       ],
     },
     {
@@ -500,7 +496,7 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
       children: [
         {
           href: "/administration/inventory/sucursales",
-          label: "Resumen",
+          label: "Inventario de sucursales",
           icon: StoreIcon,
         },
         {
@@ -535,7 +531,7 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
   timeclock: [
     {
       href: "/timeclock",
-      label: "Checador",
+      label: "Checar",
       icon: CalendarIcon,
       iconVariant: "green",
       operatorAllowed: true,
@@ -556,7 +552,7 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
     },
     {
       href: "/timeclock/hours",
-      label: "Mi nómina",
+      label: "Mis horas y pagos",
       icon: CalendarIcon,
       iconVariant: "green",
       operatorAllowed: true,
@@ -581,6 +577,20 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
       operatorAllowed: true,
     },
     {
+      href: "/timeclock/history",
+      label: "Historial de checadas",
+      icon: ChartBarIcon,
+      iconVariant: "blue",
+      operatorAllowed: true,
+    },
+    {
+      href: "/timeclock/requests",
+      label: "Solicitudes",
+      icon: ClipboardIcon,
+      iconVariant: "amber",
+      operatorAllowed: true,
+    },
+    {
       href: "/timeclock/geofences",
       label: "Geozonas",
       icon: MapPinIcon,
@@ -591,7 +601,7 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
   personnel: [
     {
       href: "/administration/personnel",
-      label: "Usuarios y permisos",
+      label: "Personal",
       icon: UsersIcon,
       iconVariant: "purple",
     },
@@ -612,7 +622,7 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
     },
     {
       href: "/cotizador-tequilitros/calendario",
-      label: "Calendario",
+      label: "Calendario de disponibilidad",
       icon: CalendarIcon,
       iconVariant: "amber",
       operatorAllowed: true,
@@ -626,7 +636,7 @@ export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
     },
     {
       href: "/cotizador-tequilitros/contratos",
-      label: "Recibos y Contratos",
+      label: "Recibos y contratos",
       icon: ClipboardIcon,
       iconVariant: "purple",
       operatorAllowed: true,

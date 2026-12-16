@@ -46,7 +46,7 @@ const quickActions = [
     adminOnly: true,
   },
   {
-    label: "Dashboard de conteos semanales",
+    label: "Resumen de conteos",
     href: "/administration/inventory/branch-counts/statistics",
     permissionKey: "/administration/inventory/branch-counts/statistics",
     adminOnly: true,

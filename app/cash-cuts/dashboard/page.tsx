@@ -87,7 +87,7 @@ export default function DashboardPage() {
 
   return (
     <main className="page-frame space-y-4">
-      <PageHeader title="Dashboard" description="Ventas, diferencias de caja y saldo de caja fuerte — últimos 7 días por defecto." />
+      <PageHeader title="Panel de caja" description="Ventas, diferencias de caja y saldo de caja fuerte — últimos 7 días por defecto." />
 
       <FilterBar>
           <DateRangeCalendar from={dateFrom} to={dateTo} onFromChange={setDateFrom} onToChange={setDateTo} />

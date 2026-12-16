@@ -28,11 +28,11 @@ function leaves(items: SubMenuItem[]): SubMenuItem[] {
 
 const allLeaves = Object.values(SUBMENUS).flatMap(leaves);
 
-test("Punto de Venta separa vender, transacciones y ventas resumen", () => {
+test("Punto de Venta separa vender, transacciones y resumen de ventas", () => {
   const main = MAIN_MODULES.find((module) => module.module === "pos");
   const sale = SUBMENUS.pos.find((item) => item.label === "Punto de Venta");
   const transactions = SUBMENUS.pos.find((item) => item.label === "Transacciones");
-  const summary = SUBMENUS.pos.find((item) => item.label === "Ventas resumen");
+  const summary = SUBMENUS.pos.find((item) => item.label === "Resumen de ventas");
 
   assert.equal(main?.href, "/pospress");
   assert.equal(main?.label, "Ventas");
@@ -99,20 +99,20 @@ test("cada pestaña delegable está representada en el catálogo de permisos", (
   }
 });
 
-test("Vender concede Punto de Venta y Ventas resumen, pero no Transacciones", () => {
+test("Vender concede Punto de Venta y Resumen de ventas, pero no Transacciones", () => {
   const items = SUBMENUS.pos;
   const visible = (label: string) =>
     isSubmenuItemVisible("GERENTE", ["/pos"], items.find((item) => item.label === label)!);
 
   assert.equal(visible("Punto de Venta"), true);
-  assert.equal(visible("Mesas"), true);
+  assert.equal(visible("Mesas y cuentas abiertas"), true);
   assert.equal(visible("Transacciones"), false);
-  assert.equal(visible("Ventas resumen"), true);
+  assert.equal(visible("Resumen de ventas"), true);
   assert.equal(
     isSubmenuItemVisible(
       "GERENTE",
       ["/pos/sales"],
-      items.find((item) => item.label === "Ventas resumen")!,
+      items.find((item) => item.label === "Resumen de ventas")!,
     ),
     true,
   );
@@ -141,23 +141,28 @@ test("Cortes activa su módulo principal sin conceder las demás pantallas", () 
     .map((item) => item.label);
 
   assert.equal(isMainModuleVisible("GERENTE", keys, main), true);
-  assert.deepEqual(visible, ["Cortes"]);
+  assert.deepEqual(visible, ["Inicio"]);
 });
 
 test("el historial de cortes queda reservado a administración", () => {
-  const history = SUBMENUS["cash-cuts"]
-    .find((item) => item.label === "Control")!
-    .children!.find((item) => item.href === "/cash-cuts/history")!;
+  const history = SUBMENUS["cash-cuts"].find(
+    (item) => item.href === "/cash-cuts/history",
+  )!;
   assert.equal(isAdminOnlyPath(history.href), true);
   assert.equal(isSubmenuItemVisible("GERENTE", ["/cash-cuts/safe", "/cash-cuts/history"], history), false);
   assert.equal(isSubmenuItemVisible("ADMIN", [], history), true);
 });
 
-test("Control de Cortes abre su dashboard", () => {
-  const control = SUBMENUS["cash-cuts"].find((item) => item.label === "Control")!;
+test("Panel de caja es una entrada directa y Caja agrupa salidas, sobres y caja fuerte", () => {
+  const panel = SUBMENUS["cash-cuts"].find((item) => item.label === "Panel de caja")!;
+  const caja = SUBMENUS["cash-cuts"].find((item) => item.label === "Caja")!;
 
-  assert.equal(getSubmenuItemDestination("ADMIN", [], control), "/cash-cuts/dashboard");
-  assert.equal(control.children!.some((item) => item.href.startsWith("/pos/")), false);
+  assert.equal(panel.href, "/cash-cuts/dashboard");
+  assert.equal(getSubmenuItemDestination("ADMIN", [], panel), "/cash-cuts/dashboard");
+  assert.deepEqual(
+    caja.children!.map((item) => item.href),
+    ["/cash-cuts/expenses", "/cash-cuts/envelopes", "/cash-cuts/safe"],
+  );
 });
 
 test("Caldera pertenece al módulo de Producción", () => {
