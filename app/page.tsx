@@ -2,6 +2,12 @@ import Link from "next/link";
 import type { ComponentType } from "react";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
+import { getUserModuleKeys } from "@/app/actions/permissions";
+import {
+  canAccessModule,
+  getModuleKeyForPath,
+  isAdminOnlyPath,
+} from "@/lib/permission-modules";
 import { getActiveProcesses } from "@/lib/brain/data/getActiveProcesses";
 import { getRecordingStatus } from "@/lib/brain/getRecordingStatus";
 import { prisma } from "@/lib/prisma";
@@ -41,6 +47,26 @@ export default async function HomePage() {
   if (!user) {
     redirect("/login");
   }
+
+  const moduleKeys =
+    user.role === "ADMIN" ? [] : await getUserModuleKeys(user.id);
+
+  // La portada es la entrada de todos los roles: cada tarjeta, alerta y
+  // resumen se muestra solo si el usuario tiene acceso a ese módulo,
+  // con la misma regla que usan los layouts de cada módulo.
+  const canSeePath = (href: string): boolean => {
+    if (user.role === "ADMIN") return true;
+    if (isAdminOnlyPath(href)) return false;
+    const moduleKey = getModuleKeyForPath(href);
+    return (
+      moduleKey !== null &&
+      canAccessModule(user.role, moduleKeys, moduleKey)
+    );
+  };
+
+  const canSeeInventory =
+    user.role === "ADMIN" ||
+    moduleKeys.some((key) => key.startsWith("/administration/inventory"));
 
   const scheduleCardHref =
     user.role === "ADMIN" ? "/administration/schedule" : "/timeclock/calendar";
@@ -96,27 +122,141 @@ export default async function HomePage() {
     fermentations.length +
     distillations.length;
 
-  const alerts = buildAlerts(recordingStatus, expiringBottles);
+  const alerts = buildAlerts(recordingStatus, expiringBottles).filter(
+    (alert) => canSeePath(alert.href),
+  );
+
+  const canSeePlantSummary = canSeePath("/plant");
+
+  // Checador y Mi horario están en ALWAYS_AVAILABLE_PATHS: se muestran
+  // siempre. El resto depende de los permisos del usuario.
+  const cards = [
+    canSeePath("/plant") && (
+      <ModuleCard
+        key="plant"
+        icon={FactoryIcon}
+        eyebrow="Proceso Maestro"
+        title="Producción de tequila"
+        description="Lotes, cocción, molienda, fermentación y destilación."
+        href="/plant"
+        status={activeProcesses > 0 ? "Operando" : "Disponible"}
+        image="/images/agave-destileria.jpg"
+        featured
+      />
+    ),
+    canSeePath("/liquors") && (
+      <ModuleCard
+        key="liquors"
+        icon={FlaskIcon}
+        eyebrow="Especialidades"
+        title="Elaboración de licores"
+        description="Recetas, lotes, producción, embotellado y caducidad."
+        href="/liquors"
+        status="Disponible"
+        image="/tequilitros/zarzamora.jpg"
+        featured
+      />
+    ),
+    canSeePath("/cash-cuts") && (
+      <ModuleCard
+        key="cash-cuts"
+        icon={WalletIcon}
+        eyebrow="Operación Tequilitros"
+        title="Cortes de caja"
+        description="Sucursales, ventas, salidas, sobres y caja fuerte."
+        href="/cash-cuts"
+        status="Disponible"
+      />
+    ),
+    canSeeInventory && (
+      <ModuleCard
+        key="inventory"
+        icon={PackageIcon}
+        eyebrow="Eventos y sucursales"
+        title="Inventario"
+        description="Productos, paquetes, equipo, eventos y conteos."
+        href="/administration/inventory"
+        status="Disponible"
+      />
+    ),
+    canSeePath("/pospress") && (
+      <ModuleCard
+        key="pos"
+        icon={CashRegisterIcon}
+        eyebrow="Operación de ventas"
+        title="Punto de Venta"
+        description="Cobros, mesas, transacciones y resumen de ventas."
+        href="/pospress"
+        status="Disponible"
+        image="/tequilitros/cantarito.jpg"
+      />
+    ),
+    <ModuleCard
+      key="timeclock"
+      icon={ClockIcon}
+      eyebrow="Entradas y salidas"
+      title="Checador"
+      description="Registra asistencia y consulta horas, pagos e historial."
+      href="/timeclock"
+      status="Disponible"
+    />,
+    <ModuleCard
+      key="schedule"
+      icon={CalendarIcon}
+      eyebrow="Personal, horarios y nómina"
+      title={scheduleCardTitle}
+      description={scheduleCardDescription}
+      href={scheduleCardHref}
+      status="Disponible"
+    />,
+    canSeePath("/administration/personnel") && (
+      <ModuleCard
+        key="personnel"
+        icon={UsersIcon}
+        eyebrow="Equipo y permisos"
+        title="Personal"
+        description="Usuarios, sucursales, tarifas y permisos por módulo."
+        href="/administration/personnel"
+        status="Disponible"
+      />
+    ),
+  ].filter(Boolean);
 
   return (
     <main className="min-h-screen bg-background p-4 text-on-surface sm:p-6 lg:p-8">
       <div className="mx-auto flex max-w-6xl flex-col">
-        {/* Saludo */}
-        <div className="flex flex-col items-center py-6 text-center">
-          <p className="font-mono text-[11px] uppercase tracking-[0.3em] text-on-surface-variant">
-            {currentDate} · {currentTime}
-          </p>
+        {/* Portada */}
+        <section className="relative mb-8 overflow-hidden rounded-2xl border border-outline-variant">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/el-colotlense-hero.jpg"
+            alt=""
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/55 to-black/25" />
 
-          <h1 className="mt-3 text-3xl font-bold tracking-tight text-primary sm:text-4xl">
-            {greeting}, {firstName}.
-          </h1>
+          <div className="relative flex min-h-[300px] flex-col items-center justify-end px-4 pb-8 pt-14 text-center sm:min-h-[360px] sm:px-6">
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.35em] text-secondary">
+              Destiladora del Norte
+            </p>
 
-          <p className="mt-2 text-lg text-on-surface-variant">
-            ¿Qué necesita atención hoy?
-          </p>
+            <h1 className="mt-3 text-4xl font-black tracking-tight text-white sm:text-5xl">
+              Destiladora del Norte
+            </h1>
 
-          <div className="mt-4 h-0.5 w-8 bg-primary/30" />
-        </div>
+            <p className="mt-4 text-xl font-semibold text-white">
+              {greeting}, {firstName}.
+            </p>
+
+            <p className="mt-1 text-sm text-white/75">
+              ¿Qué necesita atención hoy?
+            </p>
+
+            <p className="mt-3 font-mono text-[11px] uppercase tracking-[0.3em] text-white/60">
+              {currentDate} · {currentTime}
+            </p>
+          </div>
+        </section>
 
         {/* Alertas de operación */}
         <section className="mb-8">
@@ -170,103 +310,45 @@ export default async function HomePage() {
           </div>
         </section>
 
-        {/* Módulos principales */}
-        <section className="mb-8 grid gap-4 sm:grid-cols-2">
-          <ModuleCard
-            icon={FactoryIcon}
-            eyebrow="Proceso Maestro"
-            title="Producción de tequila"
-            description="Lotes, cocción, molienda, fermentación y destilación."
-            href="/plant"
-            status={activeProcesses > 0 ? "Operando" : "Disponible"}
-            featured
-          />
+        {/* Módulos principales: solo los que el usuario tiene asignados */}
+        {cards.length > 0 ? (
+          <section className="mb-8 grid gap-4 sm:grid-cols-2">{cards}</section>
+        ) : (
+          <section className="mb-8">
+            <div className="surface-sheen flex flex-col items-center rounded-xl border border-outline-variant bg-surface-container-high/40 px-4 py-10 text-center backdrop-blur">
+              <InfoIcon className="h-6 w-6 text-on-surface-variant" />
+              <p className="mt-3 text-sm font-semibold text-primary">
+                No tienes módulos asignados todavía.
+              </p>
+              <p className="mt-1 text-sm text-on-surface-variant">
+                Pide acceso a tu administrador.
+              </p>
+            </div>
+          </section>
+        )}
 
-          <ModuleCard
-            icon={FlaskIcon}
-            eyebrow="Especialidades"
-            title="Elaboración de licores"
-            description="Recetas, lotes, producción, embotellado y caducidad."
-            href="/liquors"
-            status="Disponible"
-            featured
-          />
+        {/* Resumen de planta: solo para quien tiene acceso a Producción */}
+        {canSeePlantSummary && (
+          <section className="mb-6">
+            <h3 className="mb-4 text-center font-mono text-xs font-semibold uppercase tracking-widest text-on-surface-variant">
+              Resumen de Planta
+            </h3>
 
-          <ModuleCard
-            icon={WalletIcon}
-            eyebrow="Operación Tequilitros"
-            title="Cortes de caja"
-            description="Sucursales, ventas, salidas, sobres y caja fuerte."
-            href="/cash-cuts"
-            status="Disponible"
-          />
-
-          <ModuleCard
-            icon={PackageIcon}
-            eyebrow="Eventos y sucursales"
-            title="Inventario"
-            description="Productos, paquetes, equipo, eventos y conteos."
-            href="/administration/inventory"
-            status="Disponible"
-          />
-
-          <ModuleCard
-            icon={CashRegisterIcon}
-            eyebrow="Operación de ventas"
-            title="Punto de Venta"
-            description="Cobros, mesas, transacciones y resumen de ventas."
-            href="/pospress"
-            status="Disponible"
-          />
-
-          <ModuleCard
-            icon={ClockIcon}
-            eyebrow="Entradas y salidas"
-            title="Checador"
-            description="Registra asistencia y consulta horas, pagos e historial."
-            href="/timeclock"
-            status="Disponible"
-          />
-
-          <ModuleCard
-            icon={CalendarIcon}
-            eyebrow="Personal, horarios y nómina"
-            title={scheduleCardTitle}
-            description={scheduleCardDescription}
-            href={scheduleCardHref}
-            status="Disponible"
-          />
-
-          <ModuleCard
-            icon={UsersIcon}
-            eyebrow="Equipo y permisos"
-            title="Personal"
-            description="Usuarios, sucursales, tarifas y permisos por módulo."
-            href="/administration/personnel"
-            status="Disponible"
-          />
-        </section>
-
-        {/* Resumen de planta */}
-        <section className="mb-6">
-          <h3 className="mb-4 text-center font-mono text-xs font-semibold uppercase tracking-widest text-on-surface-variant">
-            Resumen de Planta
-          </h3>
-
-          <div className="grid grid-cols-3 gap-2">
-            <PlantStat
-              icon={FlaskIcon}
-              value={fermentations.length}
-              label="Fermentaciones"
-            />
-            <PlantStat
-              icon={FlameIcon}
-              value={distillations.length}
-              label="Destilaciones"
-            />
-            <PlantStat icon={PackageIcon} value={lotsCount} label="Lotes" />
-          </div>
-        </section>
+            <div className="grid grid-cols-3 gap-2">
+              <PlantStat
+                icon={FlaskIcon}
+                value={fermentations.length}
+                label="Fermentaciones"
+              />
+              <PlantStat
+                icon={FlameIcon}
+                value={distillations.length}
+                label="Destilaciones"
+              />
+              <PlantStat icon={PackageIcon} value={lotsCount} label="Lotes" />
+            </div>
+          </section>
+        )}
       </div>
     </main>
   );
@@ -362,6 +444,7 @@ function ModuleCard({
   href,
   status,
   featured = false,
+  image,
 }: {
   icon: ComponentType<IconProps>;
   eyebrow: string;
@@ -370,32 +453,47 @@ function ModuleCard({
   href: string;
   status: string;
   featured?: boolean;
+  image?: string;
 }) {
   return (
     <Link
       href={href}
-      className={`surface-sheen group relative flex flex-col justify-end overflow-hidden rounded-xl border border-outline-variant bg-surface-container p-6 transition duration-200 ease-out hover:-translate-y-0.5 hover:scale-[1.01] hover:border-primary/25 ${
+      className={`surface-sheen group relative flex flex-col overflow-hidden rounded-xl border border-outline-variant bg-surface-container transition duration-200 ease-out hover:-translate-y-0.5 hover:scale-[1.01] hover:border-primary/25 ${
         featured ? "min-h-[200px] sm:col-span-1" : "min-h-[160px]"
       }`}
     >
-      <ArrowUpRightIcon className="absolute right-5 top-5 h-6 w-6 text-primary/15 transition-colors group-hover:text-primary/40" />
+      {image && (
+        <div className="relative h-36 w-full shrink-0 sm:h-44">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={image}
+            alt=""
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-surface-container via-surface-container/25 to-transparent" />
+        </div>
+      )}
 
-      <div className="flex items-center gap-2">
-        <Icon className="h-5 w-5 text-on-surface-variant" />
-        <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-on-surface-variant">
-          {eyebrow}
+      <div className="relative flex flex-1 flex-col justify-end p-6">
+        <ArrowUpRightIcon className="absolute right-5 top-5 h-6 w-6 text-primary/15 transition-colors group-hover:text-primary/40" />
+
+        <div className="flex items-center gap-2">
+          <Icon className="h-5 w-5 text-on-surface-variant" />
+          <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-on-surface-variant">
+            {eyebrow}
+          </span>
+        </div>
+
+        <h2 className="mt-2 text-xl font-bold text-primary sm:text-2xl">
+          {title}
+        </h2>
+
+        <p className="mt-1 text-sm text-on-surface-variant">{description}</p>
+
+        <span className="mt-3 w-fit rounded-full border border-tertiary-fixed-dim/20 bg-tertiary-fixed-dim/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide text-tertiary-fixed-dim">
+          {status}
         </span>
       </div>
-
-      <h2 className="mt-2 text-xl font-bold text-primary sm:text-2xl">
-        {title}
-      </h2>
-
-      <p className="mt-1 text-sm text-on-surface-variant">{description}</p>
-
-      <span className="mt-3 w-fit rounded-full border border-tertiary-fixed-dim/20 bg-tertiary-fixed-dim/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide text-tertiary-fixed-dim">
-        {status}
-      </span>
     </Link>
   );
 }

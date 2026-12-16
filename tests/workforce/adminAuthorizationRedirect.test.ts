@@ -7,5 +7,5 @@ test("non-admin Workforce access redirects to a safe authenticated route", async
   const requireAdmin = source.match(/export async function requireAdmin[\s\S]*?\n}/)?.[0] ?? "";
 
   assert.doesNotMatch(requireAdmin, /redirect\("\/cooking"\)/);
-  assert.match(requireAdmin, /redirect\(user \? "\/profile" : "\/login"\)/);
+  assert.match(requireAdmin, /redirect\(user \? "\/" : "\/login"\)/);
 });

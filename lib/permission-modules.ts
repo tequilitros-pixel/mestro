@@ -288,5 +288,5 @@ export function getDefaultPathForModuleKeys(moduleKeys: string[]): string {
   // POSpress is the only canonical UI entry point.
   if (defaultKey === "/pos") return "/pospress";
   if (defaultKey === "/pos/sales") return "/pospress/transactions";
-  return defaultKey ?? "/profile";
+  return defaultKey ?? "/";
 }
