@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import "./globals.css";
 import { getCurrentUser } from "@/lib/auth";
 import { getUserModuleKeys } from "@/app/actions/permissions";
-import { getDefaultPathForModuleKeys } from "@/lib/permission-modules";
 
 import AppShell from "@/components/layout/AppShell";
 import { ToastProvider } from "@/components/ui/Toast";
@@ -87,20 +86,15 @@ export default async function RootLayout({
       user.role === "OPERATOR" &&
       moduleKeys.length === 0 &&
       pathname &&
+      pathname !== "/" &&
       !isAllowedForOperator
     ) {
       redirect("/cooking");
     }
 
-    // La portada contiene información global. Los usuarios con acceso
-    // limitado entran directamente al primer módulo que tienen autorizado.
-    if (user.role !== "ADMIN" && pathname === "/") {
-      redirect(
-        user.role === "OPERATOR" && moduleKeys.length === 0
-          ? "/cooking"
-          : getDefaultPathForModuleKeys(moduleKeys),
-      );
-    }
+    // La portada es la entrada de todos los roles: se defiende sola
+    // filtrando los módulos, alertas y resumen según los permisos de
+    // cada usuario, así que ya no se rebota a nadie fuera de "/".
   }
 
   /* ADMIN conserva acceso total. Un OPERATOR sin permisos configurados

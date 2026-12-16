@@ -2,7 +2,6 @@ import "server-only";
 import { createHash, randomBytes } from "crypto";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
-import { getDefaultPathForModuleKeys, isConfigurablePermissionKey } from "@/lib/permission-modules";
 
 export async function createPersistentSession(
   user: { id: string; role: string },
@@ -51,12 +50,7 @@ export async function revokeAllUserSessions(userId: string) {
 }
 
 export async function destinationForUser(user: { id: string; role: string }) {
-  if (user.role === "ADMIN") return "/";
-  const permissions = await prisma.modulePermission.findMany({
-    where: { userId: user.id },
-    select: { moduleKey: true },
-  });
-  const keys = permissions.map((item) => item.moduleKey).filter(isConfigurablePermissionKey);
-  if (user.role === "OPERATOR" && keys.length === 0) return "/cooking";
-  return getDefaultPathForModuleKeys(keys);
+  // La portada personalizada es la entrada de todos los roles: cada
+  // usuario ve únicamente los módulos que tiene autorizados.
+  return "/";
 }

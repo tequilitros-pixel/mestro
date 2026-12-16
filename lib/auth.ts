@@ -34,9 +34,10 @@ export async function requireAdmin() {
   const user = await getCurrentUser();
 
   if (!user || user.role !== "ADMIN") {
-    // /cooking puede requerir un permiso que el usuario no tenga y provocar
-    // un ciclo de redirecciones. El perfil es un destino autenticado seguro.
-    redirect(user ? "/profile" : "/login");
+    // La portada personalizada se renderiza para cualquier usuario
+    // autenticado mostrando solo sus módulos, así que es un destino
+    // seguro sin ciclos de redirecciones.
+    redirect(user ? "/" : "/login");
   }
 
   return user;
@@ -51,7 +52,7 @@ export async function requireAdminAction() {
 export async function requireInventoryCountCaptureAccess() {
   const user = await getCurrentUserWithAnyModuleAccess([INVENTORY_COUNT_PERMISSION]);
   if (!user) {
-    redirect((await getCurrentUser()) ? "/profile" : "/login");
+    redirect((await getCurrentUser()) ? "/" : "/login");
   }
   return user;
 }
@@ -103,7 +104,7 @@ export async function requireModuleAccess(moduleKey: string) {
     return user;
   }
 
-  if (isAdminOnlyPath(moduleKey)) redirect("/profile");
+  if (isAdminOnlyPath(moduleKey)) redirect("/");
 
   // Use the same operational cash permission for pages and APIs.
   if (
@@ -115,7 +116,7 @@ export async function requireModuleAccess(moduleKey: string) {
       select: { moduleKey: true },
     });
     if (!canAccessModule(user.role, permissions.map((p) => p.moduleKey), moduleKey)) {
-      redirect("/profile");
+      redirect("/");
     }
     return user;
   }
@@ -141,7 +142,7 @@ export async function requireModuleAccess(moduleKey: string) {
     where: { userId_moduleKey: { userId: user.id, moduleKey } },
   });
 
-  if (!permission) redirect("/profile");
+  if (!permission) redirect("/");
 
   return user;
 }
