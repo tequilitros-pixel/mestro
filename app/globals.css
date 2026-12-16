@@ -109,10 +109,15 @@
   --text-display-lg--font-weight: 800;
 }
 
+html {
+  overflow-x: clip;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  overflow-x: clip;
 }
 
 /*
@@ -127,6 +132,7 @@ body {
   flex: 1 1 0%;
   margin-inline: auto;
   padding: 1rem;
+  overflow-x: clip;
 }
 
 .page-frame { width: 100%; max-width: 80rem; margin-inline: auto; padding: var(--space-4); }
