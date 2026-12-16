@@ -89,7 +89,7 @@ export default async function EventSalesPage({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Link href="/pos/sales" className="text-sm font-semibold text-primary hover:underline">
-            ← Ventas resumen
+            ← Resumen de ventas
           </Link>
           <h1 className="mt-1 text-2xl font-bold text-on-surface">Ventas por evento</h1>
           <p className="mt-1 max-w-3xl text-sm text-on-surface-variant">

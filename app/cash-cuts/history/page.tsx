@@ -72,7 +72,7 @@ export default function CashCutsHistoryPage() {
   return (
     <main className="page-frame max-w-7xl space-y-4">
       <div>
-        <h1 className="text-2xl font-bold text-on-surface">Cortes de caja</h1>
+        <h1 className="text-2xl font-bold text-on-surface">Historial de cortes</h1>
         <p className="text-sm text-on-surface-variant">Historial de cortes archivados y de semanas anteriores.</p>
       </div>
       <nav aria-label="Vistas de cortes" className="flex gap-2 border-b border-outline-variant pb-2 text-sm font-bold">

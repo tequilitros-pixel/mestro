@@ -26,7 +26,7 @@ export default async function MyTimeclockHistoryPage() {
           <ChevronLeftIcon className="h-4 w-4" /> Volver al checador
         </Link>
         <div>
-          <h1 className="text-2xl font-bold">Mi historial</h1>
+          <h1 className="text-2xl font-bold">Historial de checadas</h1>
           <p className="mt-1 text-sm text-on-surface-variant">Tus últimas 30 entradas y salidas.</p>
         </div>
         {serialized.length > 0 ? <RecentShifts shifts={serialized} /> : (
