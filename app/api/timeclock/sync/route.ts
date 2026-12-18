@@ -3,7 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { BRANCH_LOCATION_SELECT, matchTodaysScheduledShift } from "@/lib/timeclockShared";
 import type { OfflineOperation } from "@/lib/offline/types";
-import { offlineSyncStamp, offlineWeakLocationReason } from "@/lib/timeclockOffline";
+import { offlineWeakLocationReason } from "@/lib/timeclockOffline";
 import { evaluateGeofence, geofenceDecision, geofenceMessage, type LocationInput } from "@/lib/workforce/geofence";
 import { getOpenCashCutBlockingClockOut, openCashCutClockOutMessage } from "@/lib/cash-cuts/clockOutGuard";
 
@@ -63,9 +63,8 @@ export async function POST(request: Request) {
       }
       return response(`${geofenceMessage(geofence) ?? "No se pudo validar la ubicación"}. Usa el checador con conexión para enviar una entrada sin ubicación con nota a aprobación.`, 409);
     }
-    const stamp = offlineSyncStamp(clockIn);
     await prisma.$transaction(async (tx) => {
-      await tx.timeClockEntry.create({ data: { id: operation.id, userId: user.id, branchId, clockIn, scheduledShiftId, createdAt: clockIn, syncedAt: stamp.syncedAt, offlineLateArrival: stamp.offlineLateArrival } });
+      await tx.timeClockEntry.create({ data: { id: operation.id, userId: user.id, branchId, clockIn, scheduledShiftId, createdAt: clockIn } });
       await tx.clockGeolocationEvidence.create({ data: { timeClockId: operation.id, action: "CLOCK_IN", result: geofence.result, distanceMeters: geofence.distanceMeters, accuracyMeters: geofence.accuracyMeters, checkedAt: geofence.checkedAt, reviewStatus: "NOT_REQUIRED" } });
     });
     return NextResponse.json({ success: true });
@@ -107,10 +106,9 @@ export async function POST(request: Request) {
   const forgottenSession = payload.forgottenSession === true;
   if (forgottenSession && Date.now() - entry.clockIn.getTime() < 24 * 60 * 60 * 1000) return response("Esta sesión todavía no cumple el mínimo para cierre excepcional", 400);
   if (forgottenSession) {
-    const stamp = offlineSyncStamp(clockOut);
     await prisma.timeClockEntry.update({
       where: { id: entryId },
-      data: { clockIn: adjustedClockIn, clockOut, confirmedByEmployee: false, syncedAt: stamp.syncedAt, offlineLateArrival: stamp.offlineLateArrival, notes: entry.notes ? `${entry.notes}\nCierre excepcional de sesión olvidada; requiere revisión de nómina.` : "Cierre excepcional de sesión olvidada; requiere revisión de nómina." },
+      data: { clockIn: adjustedClockIn, clockOut, confirmedByEmployee: false, notes: entry.notes ? `${entry.notes}\nCierre excepcional de sesión olvidada; requiere revisión de nómina.` : "Cierre excepcional de sesión olvidada; requiere revisión de nómina." },
     });
     return NextResponse.json({ success: true, warning: "Cierre excepcional marcado para revisión de nómina." });
   }
@@ -125,9 +123,8 @@ export async function POST(request: Request) {
   const weakLocationEvidence = payload.weakLocationEvidence === true;
   const forceReview = weakLocationEvidence && geofence.result !== "INSIDE" && geofence.result !== "NOT_REQUIRED";
   if (!decision.allow && !forceReview) return response(geofenceMessage(geofence) ?? "No se pudo validar la ubicación", 409);
-  const stamp = offlineSyncStamp(clockOut);
   await prisma.$transaction(async (tx) => {
-    await tx.timeClockEntry.update({ where: { id: entryId }, data: { clockIn: adjustedClockIn, clockOut, confirmedByEmployee: true, syncedAt: stamp.syncedAt, offlineLateArrival: stamp.offlineLateArrival } });
+    await tx.timeClockEntry.update({ where: { id: entryId }, data: { clockIn: adjustedClockIn, clockOut, confirmedByEmployee: true } });
     await tx.clockGeolocationEvidence.upsert({ where: { timeClockId_action: { timeClockId: entryId, action: "CLOCK_OUT" } }, update: {}, create: { timeClockId: entryId, action: "CLOCK_OUT", result: geofence.result, distanceMeters: geofence.distanceMeters, accuracyMeters: geofence.accuracyMeters, checkedAt: geofence.checkedAt, reviewStatus: (decision.needsReview && policy.requireOutsideReview) || forceReview ? "PENDING" : "NOT_REQUIRED" } });
   });
   return NextResponse.json({ success: true });
