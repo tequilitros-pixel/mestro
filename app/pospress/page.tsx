@@ -32,6 +32,7 @@ export default async function PosPressPage({
       initialBranchId={selectedBranchId}
       branchOptions={branches}
       canManageCatalog={user?.role === "ADMIN"}
+      cashierName={user.name}
     />
   );
 }

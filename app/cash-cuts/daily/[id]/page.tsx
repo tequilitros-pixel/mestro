@@ -17,6 +17,11 @@ import {
 import { enqueueOperation } from "@/lib/offline/queue";
 import { formatBusinessDateTime } from "@/lib/dateTime";
 import { envelopeNumberForClose } from "@/lib/cash-cuts/envelopeNumber";
+import {
+  buildCashCutTicketData,
+  type CashCutTicketData,
+} from "@/lib/cash-cuts/closeTicket";
+import { PrintCashCutTicketButton } from "@/components/cash-cuts/CashCutTicket";
 
 function localCutKey(id: string) { return `maestro:cash-cut:${id}`; }
 function saveLocalCut(cut: CashCut) { localStorage.setItem(localCutKey(cut.id), JSON.stringify(cut)); }
@@ -133,6 +138,7 @@ interface CashCut {
 
 interface CloseResult {
   assignmentWarning?: string;
+  ticket?: CashCutTicketData;
   confirmation?: {
     cashCounted: number;
     /** null para no ADMIN: el corte es ciego y la confirmación es neutra. */
@@ -239,6 +245,34 @@ function ClosedCutSummary({ cashCut }: { cashCut: CashCut }) {
           </span>
         </div>
       </Card>
+
+      {cashCut.cashCounted !== null && cashCut.closedAt && (
+        <PrintCashCutTicketButton
+          label="Imprimir ticket de cierre para el sobre"
+          data={buildCashCutTicketData({
+            branchName: cashCut.branch.name,
+            responsibleName: cashCut.responsible?.name ?? "Sin registrar",
+            cutCode: cashCut.code,
+            openedAt: cashCut.openedAt,
+            closedAt: cashCut.closedAt,
+            salesCount: posSales.length,
+            totalSales: cashCut.totalSales ?? posTotal,
+            payments: cashCut.salesByMethod,
+            startingFund: cashCut.startingFund,
+            cashCounted: cashCut.cashCounted,
+            countedDenominations: cierreBreakdown.map((row) => ({
+              value: row.value,
+              quantity: row.quantity,
+            })),
+            envelopeAmount: cashCut.envelopeAmount ?? 0,
+            envelopeNumber: cashCut.envelopeNumber,
+            nextFund: cashCut.nextFund ?? 0,
+            canSeeExpected: cashCut.canSeeExpected === true,
+            cashExpected: cashCut.cashExpected,
+            difference: cashCut.difference,
+          })}
+        />
+      )}
 
       <section>
         <h2 className="mb-3 text-base font-bold text-on-surface">Turno y responsables</h2>
@@ -1149,6 +1183,27 @@ function CierreStep({ cashCutId, cashCut, onSaved }: StepProps) {
       localStorage.removeItem(`maestro:open-cash-cut:${cashCut.branch.id}`);
       setResult({
         assignmentWarning: "Cierre guardado en el dispositivo y pendiente de sincronización.",
+        // Ticket para el sobre: solo trae esperado/diferencia si este
+        // rol ya los puede ver (corte ciego, ver buildCashCutTicketData).
+        ticket: buildCashCutTicketData({
+          branchName: cashCut.branch.name,
+          responsibleName: cashCut.responsible.name,
+          cutCode: cashCut.code,
+          openedAt: cashCut.openedAt,
+          closedAt: createdAt,
+          salesCount: cashCut.posSales.length,
+          totalSales: totalVentas,
+          payments: cashCut.salesByMethod,
+          startingFund: cashCut.startingFund,
+          cashCounted,
+          countedDenominations: cashCountedBreakdown,
+          envelopeAmount: envelope,
+          envelopeNumber: offlineEnvelopeNumber,
+          nextFund: cashCounted - envelope,
+          canSeeExpected: expectedCash !== null,
+          cashExpected: expectedCash,
+          difference: expectedCash !== null ? cashCounted - expectedCash : null,
+        }),
         confirmation: {
           cashCounted,
           cashExpected: expectedCash,
@@ -1189,6 +1244,29 @@ function CierreStep({ cashCutId, cashCut, onSaved }: StepProps) {
     saveLocalCut(updatedCut);
     setResult({
       assignmentWarning: data.assignmentWarning,
+      ticket: buildCashCutTicketData({
+        branchName: updatedCut.branch.name,
+        responsibleName: updatedCut.responsible.name,
+        cutCode: updatedCut.code,
+        openedAt: updatedCut.openedAt,
+        closedAt: data.cashCut.closedAt ?? new Date().toISOString(),
+        salesCount: updatedCut.posSales.length,
+        totalSales: totalVentas,
+        payments: updatedCut.salesByMethod,
+        startingFund: updatedCut.startingFund,
+        cashCounted: data.cashCut.cashCounted,
+        countedDenominations:
+          (data.cashCut.denominations as DenominationRecord[] | undefined)
+            ?.filter((row) => row.context === "CIERRE")
+            .map((row) => ({ value: row.value, quantity: row.quantity })) ??
+          cashCountedBreakdown,
+        envelopeAmount: data.cashCut.envelopeAmount ?? 0,
+        envelopeNumber: data.cashCut.envelopeNumber ?? null,
+        nextFund: data.cashCut.nextFund ?? 0,
+        canSeeExpected: data.cashCut.cashExpected !== null && data.cashCut.cashExpected !== undefined,
+        cashExpected: data.cashCut.cashExpected,
+        difference: data.cashCut.difference,
+      }),
       confirmation: {
         cashCounted: data.cashCut.cashCounted,
         cashExpected: data.cashCut.cashExpected,
@@ -1249,6 +1327,13 @@ function CierreStep({ cashCutId, cashCut, onSaved }: StepProps) {
         )}
 
         {result.assignmentWarning && <p className="text-sm text-secondary">{result.assignmentWarning}</p>}
+
+        {result.ticket && (
+          <PrintCashCutTicketButton
+            data={result.ticket}
+            label="Imprimir ticket de cierre para el sobre"
+          />
+        )}
 
         <Link
           href="/cash-cuts"

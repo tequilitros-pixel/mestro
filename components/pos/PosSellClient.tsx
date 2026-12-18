@@ -57,6 +57,7 @@ import {
 } from "@/lib/offline/pending-tabs";
 import PostSaleModal from "./PostSaleModal";
 import type { ReceiptData } from "./ReceiptTicket";
+import { saveReceiptSnapshot } from "@/lib/offline/receipts";
 
 type Variant = {
   id: string;
@@ -86,6 +87,7 @@ type Category = {
 type BranchOption = {
   id: string;
   name: string;
+  address?: string | null;
   openCashCutId: string | null;
   openEventName?: string | null;
 };
@@ -146,6 +148,7 @@ const formatCurrency = (value: number) =>
 export default function PosSellClient({
   branchOptions,
   canManageCatalog,
+  cashierName,
   initialBranchId,
   branchLockMessage,
   title = "Punto de Venta",
@@ -153,6 +156,7 @@ export default function PosSellClient({
 }: {
   branchOptions: BranchOption[];
   canManageCatalog: boolean;
+  cashierName?: string | null;
   initialBranchId?: string;
   branchLockMessage?: string | null;
   title?: string;
@@ -1426,8 +1430,12 @@ export default function PosSellClient({
           needsAuthorization={needsAuthorization}
           managers={managers}
           inventoryMode={inventoryMode}
+          cashierName={cashierName}
           onClose={() => setShowPayment(false)}
           onSuccess={(receipt) => {
+            // F1: el recibo queda guardado en el dispositivo (archivo
+            // local de recibos) para reimprimirlo sin internet.
+            void saveReceiptSnapshot(receipt, receipt.saleId);
             setShowPayment(false);
             setCompletedReceipt(receipt);
           }}
@@ -1728,6 +1736,7 @@ function PaymentModal({
   needsAuthorization,
   managers,
   inventoryMode,
+  cashierName,
   onClose,
   onSuccess,
 }: {
@@ -1742,6 +1751,7 @@ function PaymentModal({
   needsAuthorization: boolean;
   managers: Employee[];
   inventoryMode: "legacy" | "v2";
+  cashierName?: string | null;
   onClose: () => void;
   onSuccess: (receipt: ReceiptData) => void;
 }) {
@@ -1783,12 +1793,20 @@ function PaymentModal({
     setRows((prev) => prev.filter((_, i) => i !== index));
   }
 
-  function buildReceipt(serverData?: { id?: string; code?: string }): ReceiptData {
+  function buildReceipt(serverData?: {
+    id?: string;
+    code?: string;
+    soldBy?: { name?: string | null } | null;
+    branch?: { address?: string | null } | null;
+  }): ReceiptData {
     return {
       saleId: serverData?.id ?? clientOperationId,
       saleCode: serverData?.code ?? `LOCAL-${clientOperationId.slice(0, 8).toUpperCase()}`,
       branchName: branch.name,
-      branchAddress: null,
+      // F1: dirección real de la sucursal (antes siempre null). La
+      // trae la opción de sucursal cargada en el cliente; si la
+      // respuesta del servidor trae la sucursal, manda esa.
+      branchAddress: serverData?.branch?.address ?? branch.address ?? null,
       date: new Date().toLocaleTimeString("es-MX", {
         day: "2-digit",
         month: "2-digit",
@@ -1796,7 +1814,9 @@ function PaymentModal({
         hour: "2-digit",
         minute: "2-digit",
       }),
-      cashierName: null,
+      // F1: cajero real (antes siempre null): el que el servidor
+      // confirma en la venta o, sin conexión, quien trae la sesión.
+      cashierName: serverData?.soldBy?.name ?? cashierName ?? null,
       items: cart.map((line) => {
         if (line.isCustom) {
           return {

@@ -1,6 +1,7 @@
 "use client";
 
 import { claimQueuedOperation, completeClaimedOperation, failClaimedOperation, listOperations, releaseClaimedOperationForRetry, retryQueuedOperation } from "./queue";
+import { updateReceiptSaleCode } from "./receipts";
 import { classifySyncFailure, syncFailureMessage } from "./failure";
 import { createSyncBlockers, isOperationBlocked, offlineQueueDecision, registerBlockedOperation } from "./syncPolicy";
 
@@ -105,7 +106,7 @@ async function runSync() {
       }
 
       const result = (await response.json().catch(() => null)) as
-        | { success?: boolean; error?: string | { message?: string } }
+        | { success?: boolean; error?: string | { message?: string }; code?: string }
         | null;
 
       const accepted = directApiOperation
@@ -118,6 +119,12 @@ async function runSync() {
 
       await completeClaimedOperation(operation.id);
       completedIds.add(operation.id);
+      // F1: si era una venta, su snapshot de recibo adopta el folio
+      // real que asignó el servidor (el snapshot NO se borra con la
+      // operación: vive en su propio store para reimpresión offline).
+      if (operation.kind === "pos.sale.create" && typeof result?.code === "string" && result.code) {
+        await updateReceiptSaleCode(operation.id, result.code);
+      }
       const saleKey = (operation.payload as Record<string, unknown>).saleId;
       if (typeof saleKey === "string" && saleKey) completedIds.add(saleKey);
       try {
