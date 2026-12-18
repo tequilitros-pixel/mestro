@@ -8,7 +8,6 @@ import {
   getModuleKeyForPath,
   isAdminOnlyPath,
 } from "@/lib/permission-modules";
-import AgaveBackdrop from "@/components/ui/AgaveBackdrop";
 import { getActiveProcesses } from "@/lib/brain/data/getActiveProcesses";
 import { getRecordingStatus } from "@/lib/brain/getRecordingStatus";
 import { prisma } from "@/lib/prisma";
@@ -141,9 +140,7 @@ export default async function HomePage() {
         description="Lotes, cocción, molienda, fermentación y destilación."
         href="/plant"
         status={activeProcesses > 0 ? "Operando" : "Disponible"}
-        imageNode={
-          <AgaveBackdrop className="absolute inset-0 h-full w-full" />
-        }
+        image="/images/agave-destileria.jpg"
         featured
       />
     ),
@@ -232,7 +229,7 @@ export default async function HomePage() {
         <section className="relative mb-8 overflow-hidden rounded-2xl border border-outline-variant">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/tequilitros/reposado.jpg"
+            src="/images/el-colotlense-hero.jpg"
             alt=""
             className="absolute inset-0 h-full w-full object-cover"
           />
