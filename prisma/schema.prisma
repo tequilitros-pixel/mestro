@@ -2767,6 +2767,19 @@ model TimeClockEntry {
   notes               String?
   createdAt           DateTime  @default(now())
 
+  /// Hora en que el servidor recibió la checada cuando fue capturada
+  /// sin conexión y sincronizada después (ruta /api/timeclock/sync).
+  /// Null en checadas registradas en línea. No sustituye a createdAt:
+  /// en las checadas offline createdAt conserva la hora del
+  /// dispositivo, así que este es el único sello de llegada real.
+  syncedAt           DateTime?
+
+  /// Marca de llegada tardía: la sincronización llegó en un día de
+  /// negocio posterior al día de la checada (umbral documentado en
+  /// lib/timeclockOffline.ts). Solo informa; nunca bloquea el registro
+  /// ni ajusta nómina por sí misma.
+  offlineLateArrival Boolean   @default(false)
+
   /// De dónde salió el registro: CHECADOR = el empleado checó él mismo
   /// (o se editó/cerró desde ese flujo); MANUAL = un admin/gerente lo
   /// creó directamente (p. ej. alguien olvidó checar por completo).
