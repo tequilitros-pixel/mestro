@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/icons";
 import { getProductVisual } from "@/lib/pos/productVisual";
 import { enqueueOperation, listOperations } from "@/lib/offline/queue";
+import { saveReceiptSnapshot } from "@/lib/offline/receipts";
 import { saleReconciliation } from "@/lib/offline/saleReconciliation";
 import {
   listLocalPendingTabs,
@@ -44,7 +45,7 @@ import type { ReceiptData } from "@/components/pos/ReceiptTicket";
 type Variant = { id: string; name: string; price: number; active: boolean };
 type Product = { id: string; name: string; icon: string | null; active: boolean; variants: Variant[] };
 type Category = { id: string; name: string; active: boolean; products: Product[] };
-type Branch = { id: string; name: string; openCashCutId: string | null };
+type Branch = { id: string; name: string; address?: string | null; openCashCutId: string | null };
 
 const PAYMENT_METHODS = [
   { value: "EFECTIVO", label: "Efectivo" },
@@ -87,7 +88,7 @@ function formatDate(iso: string) {
   }
 }
 
-export default function PospressPendingTabsClient({ branches }: { branches: Branch[] }) {
+export default function PospressPendingTabsClient({ branches, cashierName }: { branches: Branch[]; cashierName?: string | null }) {
   const initialBranchId = branches[0]?.id ?? "";
   const [branchId, setBranchId] = useState(initialBranchId);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -1125,6 +1126,8 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
           tab={activeTab}
           branchId={branchId}
           branchName={branch?.name ?? "Tequilitros"}
+          branchAddress={branch?.address ?? null}
+          cashierName={cashierName}
           isOnline={isOnline}
           discountLimitPercent={discountLimitPercent}
           managers={managers}
@@ -1152,6 +1155,8 @@ export default function PospressPendingTabsClient({ branches }: { branches: Bran
                   syncError: null,
                 };
             await saveLocalPendingTab(updated);
+            // F1: snapshot fiel del recibo en el archivo local.
+            void saveReceiptSnapshot(receipt, receipt.saleId);
             await refreshTabs();
             setPaymentOpen(false);
             setCompletedReceipt(receipt);
@@ -1190,6 +1195,8 @@ function PendingTabPaymentModal({
   tab,
   branchId,
   branchName,
+  branchAddress,
+  cashierName,
   isOnline,
   discountLimitPercent,
   managers,
@@ -1199,6 +1206,8 @@ function PendingTabPaymentModal({
   tab: PendingTab;
   branchId: string;
   branchName: string;
+  branchAddress?: string | null;
+  cashierName?: string | null;
   isOnline: boolean;
   discountLimitPercent: number | null;
   managers: { id: string; name: string }[];
@@ -1322,7 +1331,9 @@ function PendingTabPaymentModal({
           saleId: operationId,
           saleCode: operationId.slice(0, 8).toUpperCase(),
           branchName,
+          branchAddress: branchAddress ?? null,
           date: new Date().toLocaleString("es-MX"),
+          cashierName: cashierName ?? null,
           items: receiptItems,
           subtotal: receiptSummary.subtotal,
           discountAmount: receiptSummary.discountAmount,
@@ -1353,8 +1364,9 @@ function PendingTabPaymentModal({
         saleId: saleData.id ?? operationId,
         saleCode: saleData.code ?? operationId.slice(0, 8).toUpperCase(),
         branchName: saleData.branch?.name ?? branchName,
+        branchAddress: saleData.branch?.address ?? branchAddress ?? null,
         date: new Date().toLocaleString("es-MX"),
-        cashierName: saleData.soldBy?.name,
+        cashierName: saleData.soldBy?.name ?? cashierName ?? null,
         items: receiptItems,
         subtotal: receiptSummary.subtotal,
         discountAmount: receiptSummary.discountAmount,
@@ -1380,7 +1392,9 @@ function PendingTabPaymentModal({
             saleId: operationId,
             saleCode: operationId.slice(0, 8).toUpperCase(),
             branchName,
+            branchAddress: branchAddress ?? null,
             date: new Date().toLocaleString("es-MX"),
+            cashierName: cashierName ?? null,
             items: receiptItems,
             subtotal: receiptSummary.subtotal,
             discountAmount: receiptSummary.discountAmount,

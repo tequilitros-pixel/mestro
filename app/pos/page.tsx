@@ -16,6 +16,7 @@ export default async function PosSellPage() {
       branchLockMessage={branchLockMessage}
       branchOptions={branches}
       canManageCatalog={user?.role === "ADMIN"}
+      cashierName={user.name}
     />
   );
 }

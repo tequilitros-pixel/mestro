@@ -35,7 +35,7 @@ export async function getPosSaleBranchOptions(
     db.branch.findMany({
       where: { active: true, ...(allowedBranchIds ? { id: { in: allowedBranchIds } } : {}) },
       orderBy: { name: "asc" },
-      select: { id: true, name: true },
+      select: { id: true, name: true, address: true },
     }),
     db.cashCut.findMany({
       where: { responsibleId: userId, status: "ABIERTO" },

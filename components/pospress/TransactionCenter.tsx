@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertIcon, PrinterIcon, RefreshIcon } from "@/components/ui/icons";
 import { cancelQueuedOperation, listOperations, retryQueuedOperation } from "@/lib/offline/queue";
+import { getReceiptSnapshot, listReceiptSnapshots } from "@/lib/offline/receipts";
+import type { StoredReceipt } from "@/lib/pos/receiptArchive";
 import type { OfflineOperation } from "@/lib/offline/types";
 import { describeFailedOperation, localSyncReference, needsSaleIdentityReview } from "@/lib/offline/review";
 import { useOfflineSync } from "@/components/offline/OfflineProvider";
@@ -46,6 +48,7 @@ function localBranchId(operation: OfflineOperation) {
 export default function TransactionCenter({ branches, workers, initialSales, canCancel, isAdmin }: { branches: Branch[]; workers: Branch[]; initialSales: Sale[]; canCancel: boolean; isAdmin: boolean }) {
   const [sales, setSales] = useState(initialSales);
   const [operations, setOperations] = useState<OfflineOperation[]>([]);
+  const [archivedReceipts, setArchivedReceipts] = useState<StoredReceipt[]>([]);
   const [branchId, setBranchId] = useState(!isAdmin && branches.length === 1 ? branches[0].id : "");
   const [soldById, setSoldById] = useState("");
   const [loading, setLoading] = useState(false);
@@ -54,7 +57,16 @@ export default function TransactionCenter({ branches, workers, initialSales, can
   const [viewingReceipt, setViewingReceipt] = useState<ReceiptData | null>(null);
   const { snapshot, syncNow } = useOfflineSync();
 
-  function openReceipt(item: ViewItem) {
+  async function openReceipt(item: ViewItem) {
+    // F1: primero el archivo local de recibos. Si este dispositivo
+    // guardó el snapshot al cobrar, el ticket se reimprime fiel y
+    // sin internet, aunque la venta ya haya sincronizado o sea de
+    // un día anterior (dentro de la retención de 30 días).
+    const snapshot = await getReceiptSnapshot(item.id);
+    if (snapshot) {
+      setViewingReceipt(snapshot.receipt);
+      return;
+    }
     if (item.source === "server" && item.sale) {
       setViewingReceipt({
         saleId: item.sale.id,
@@ -116,6 +128,7 @@ export default function TransactionCenter({ branches, workers, initialSales, can
 
   const refresh = useCallback(async () => {
     setOperations(await listOperations());
+    setArchivedReceipts(await listReceiptSnapshots());
     if (!navigator.onLine) return;
     setLoading(true);
     try {
@@ -135,9 +148,11 @@ export default function TransactionCenter({ branches, workers, initialSales, can
     const listener = () => void refresh();
     window.addEventListener("maestro:queue-changed", listener);
     window.addEventListener("maestro:sync-finished", listener);
+    window.addEventListener("maestro:receipts-changed", listener);
     return () => {
       window.removeEventListener("maestro:queue-changed", listener);
       window.removeEventListener("maestro:sync-finished", listener);
+      window.removeEventListener("maestro:receipts-changed", listener);
     };
   }, [refresh]);
 
@@ -159,6 +174,16 @@ export default function TransactionCenter({ branches, workers, initialSales, can
       .filter((item) => !branchId || item.branchId === branchId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [branchId, branchName, operations, sales]);
+
+  // Recibos del archivo local que no aparecen en la lista de hoy
+  // (ventas de días anteriores cobradas en este dispositivo): siguen
+  // reimprimibles sin internet dentro de la retención de 30 días.
+  const representedIds = new Set(items.map((item) => item.id));
+  const extraReceipts = archivedReceipts.filter(
+    (stored) =>
+      !representedIds.has(stored.key) &&
+      (!branchId || stored.receipt.branchName === branchName.get(branchId)),
+  );
 
   async function actLocal(item: ViewItem, action: "cancel" | "retry") {
     if (action === "retry" && (!item.operation || needsSaleIdentityReview(item.operation) || !window.confirm(
@@ -203,6 +228,7 @@ export default function TransactionCenter({ branches, workers, initialSales, can
           {selected && <div className="mt-4 border-t border-outline-variant pt-3 text-sm"><div className="grid gap-2 text-on-surface-variant sm:grid-cols-3"><span>Origen: <b className="text-on-surface">{local ? "Este dispositivo" : "Servidor"}</b></span><span>Estado: <b className="text-on-surface">{terminal}</b></span><span>{local ? `Intentos: ${item.operation!.attempts}` : `Cajero: ${item.sale!.soldBy.name}`}</span></div>{local && item.operation!.status === "failed" && <p className="mt-3 break-words rounded-lg border border-error/30 bg-error/10 p-3 text-on-surface"><strong>Motivo:</strong> {describeFailedOperation(item.operation!)}</p>}{!local && item.sale!.payments.length > 0 && <p className="mt-2 text-xs text-on-surface-variant">Pagos: {item.sale!.payments.map((payment) => `${payment.method} ${currency(payment.amount)}`).join(" · ")}</p>}<div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => openReceipt(item)} className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-bold text-primary hover:bg-primary/20 transition"><PrinterIcon className="h-3.5 w-3.5" />Ticket / Correo</button>{local && item.operation!.status === "failed" && !needsSaleIdentityReview(item.operation!) && <button onClick={() => void actLocal(item, "retry")} disabled={busyId === item.id} className="rounded-lg border border-outline-variant px-3 py-2 text-xs font-bold text-on-surface">Reintentar</button>}{local && ["pending", "failed"].includes(item.operation!.status) && <button onClick={() => void actLocal(item, "cancel")} disabled={busyId === item.id} className="rounded-lg border border-error/30 px-3 py-2 text-xs font-bold text-error">Cancelar localmente</button>}{!local && canCancel && item.sale!.status !== "CANCELADA" && <><button onClick={() => void resolveSale(item, "CANCELACION")} disabled={busyId === item.id} className="rounded-lg border border-outline-variant px-3 py-2 text-xs font-bold text-on-surface">Cancelar</button><button onClick={() => void resolveSale(item, "REEMBOLSO")} disabled={busyId === item.id} className="rounded-lg bg-secondary px-3 py-2 text-xs font-bold text-on-secondary">Reembolsar</button></>}{!local && <Link href={`/pos/sales/${item.id}`} className="rounded-lg border border-outline-variant px-3 py-2 text-xs font-bold text-primary">Ver detalle</Link>}</div>{!local && item.sale!.cancelReason && <p className="mt-3 rounded-lg bg-surface p-2 text-xs text-on-surface-variant">{item.sale!.cancelReason}</p>}</div>}
         </article>;
       })}</div>
+      {extraReceipts.length > 0 && <section className="space-y-3"><div><h2 className="text-lg font-bold text-on-surface">Recibos guardados en este dispositivo</h2><p className="mt-1 text-sm text-on-surface-variant">Cobros de días anteriores guardados al momento de cobrarse. Se reimprimen sin internet, con los datos fieles, y se conservan 30 días.</p></div>{extraReceipts.map((stored) => <article key={stored.key} className="flex items-center justify-between gap-3 rounded-2xl border border-outline-variant bg-surface-container p-4"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="font-bold text-on-surface">{stored.receipt.saleCode}</span><span className="rounded-full bg-tertiary-fixed-dim/15 px-2 py-0.5 text-[11px] font-bold text-tertiary-fixed-dim">Guardado en el dispositivo</span></div><p className="mt-1 truncate text-xs text-on-surface-variant">{stored.receipt.date} · {stored.receipt.branchName} · {stored.receipt.items.map((i) => `${i.quantity} × ${i.name}`).join(", ") || "Sin detalle"}</p></div><div className="flex shrink-0 items-center gap-3"><span className="text-lg font-bold text-on-surface">{currency(stored.receipt.total)}</span><button type="button" onClick={() => setViewingReceipt(stored.receipt)} className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-bold text-primary hover:bg-primary/20 transition"><PrinterIcon className="h-3.5 w-3.5" />Ticket / Correo</button></div></article>)}</section>}
       <p className="flex items-center gap-2 text-xs text-on-surface-variant"><AlertIcon className="h-4 w-4" />Las operaciones pendientes se conservan con el mismo identificador; no se duplica el cobro al reintentar.</p>
       {viewingReceipt && (
         <PostSaleModal

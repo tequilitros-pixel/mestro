@@ -13,6 +13,6 @@ export default async function PospressTablesPage() {
 
   return <>
     {branchLockMessage && <p role="status" className="border-b border-outline-variant bg-surface-container px-4 py-3 text-sm text-on-surface-variant">{branchLockMessage}</p>}
-    <PospressTablesClient key={branches.map((branch) => branch.id).join(",")} branches={branches} />
+    <PospressTablesClient key={branches.map((branch) => branch.id).join(",")} branches={branches} cashierName={user.name} />
   </>;
 }
