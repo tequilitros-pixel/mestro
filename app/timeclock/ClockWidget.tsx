@@ -113,7 +113,15 @@ export default function ClockWidget() {
     } catch {
       const cachedBranches = localStorage.getItem("maestro:timeclock-branches");
       const cachedShift = localStorage.getItem("maestro:timeclock-open-shift");
-      if (cachedBranches) setBranches(JSON.parse(cachedBranches) as Branch[]);
+      if (cachedBranches) {
+        const parsedBranches = JSON.parse(cachedBranches) as Branch[];
+        setBranches(parsedBranches);
+        // Sin esto el selector PINTA la primera sucursal pero el estado
+        // queda vacío y al checar salta «Selecciona una sucursal.»
+        // aunque ya hay una sucursal visible (pasó el 18 dic 2026,
+        // cuando el servidor fallaba y todos caían a este respaldo).
+        if (parsedBranches.length > 0) setSelectedBranch(parsedBranches[0].id);
+      }
       if (cachedShift) setOpenShift(JSON.parse(cachedShift) as OpenShift);
     }
     setLoading(false);
