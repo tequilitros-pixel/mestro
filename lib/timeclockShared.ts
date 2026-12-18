@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { addDaysToDateOnly, parseDateOnly, todayDateOnly } from "@/lib/dateOnly";
+import { formatBusinessDateOnly } from "@/lib/dateTime";
 import { distanceMeters, hasGeofence } from "@/lib/geo";
 
 /**
@@ -61,22 +62,29 @@ export function checkGeofence(
 }
 
 /**
- * Busca el turno programado (ScheduledShift tipo TURNO) de hoy para
- * este empleado en esta sucursal, para vincularlo con la checada que
- * está por crearse. Permite comparar PROGRAMADO vs REAL en Nómina sin
- * pedirle al empleado que elija turno a mano.
+ * Busca el turno programado (ScheduledShift tipo TURNO) de un día
+ * para este empleado en esta sucursal, para vincularlo con la checada
+ * que está por crearse. Permite comparar PROGRAMADO vs REAL en Nómina
+ * sin pedirle al empleado que elija turno a mano.
  *
- * Si hay más de un turno programado hoy en esa sucursal (turno
+ * Sin `referenceDate` el día es HOY (flujo en línea, comportamiento
+ * histórico). La ruta de sincronización offline pasa la hora de la
+ * checada capturada en el dispositivo: la liga debe hacerse contra el
+ * día en que se checó, no contra el día en que llegó la sincronización
+ * (una entrada del viernes que sube el lunes es del viernes).
+ *
+ * Si hay más de un turno programado ese día en esa sucursal (turno
  * partido), evita reusar uno que ya quedó ligado a otra checada y
  * toma el que empieza más temprano de los que sigan libres.
  */
 export async function matchTodaysScheduledShift(
   userId: string,
   branchId: string,
+  referenceDate?: Date,
 ): Promise<string | null> {
-  const todayStr = todayDateOnly();
-  const todayStart = parseDateOnly(todayStr);
-  const todayEnd = parseDateOnly(addDaysToDateOnly(todayStr, 1));
+  const dayStr = referenceDate ? formatBusinessDateOnly(referenceDate) : todayDateOnly();
+  const dayStart = parseDateOnly(dayStr);
+  const dayEnd = parseDateOnly(addDaysToDateOnly(dayStr, 1));
 
   const candidates = await prisma.scheduledShift.findMany({
     where: {
@@ -84,7 +92,7 @@ export async function matchTodaysScheduledShift(
       branchId,
       type: "TURNO",
       publicationStatus: "PUBLISHED",
-      date: { gte: todayStart, lt: todayEnd },
+      date: { gte: dayStart, lt: dayEnd },
     },
     select: { id: true, startTime: true },
     orderBy: { startTime: "asc" },

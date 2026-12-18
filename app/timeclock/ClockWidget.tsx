@@ -15,6 +15,7 @@ import {
 } from "@/app/actions/timeclock";
 import { ClockIcon, LoginIcon, LogoutIcon } from "@/components/ui/icons";
 import { distanceMeters, hasGeofence, type BranchLocation } from "@/lib/geo";
+import { hasWeakLocationEvidence } from "@/lib/timeclockOffline";
 import { enqueueOperation } from "@/lib/offline/queue";
 import { formatBusinessTime, formatBusinessDateTimeLocal, parseBusinessDateTimeLocal } from "@/lib/dateTime";
 
@@ -273,27 +274,28 @@ export default function ClockWidget() {
         };
       } catch (err) {
         setLocating(false);
-        setError(friendlyGeoError(err));
-        setShowLocationFallback(true);
-        return;
+        if (navigator.onLine) {
+          setError(friendlyGeoError(err));
+          setShowLocationFallback(true);
+          return;
+        }
+        // Sin conexión el GPS que no fijó no bloquea la entrada: se
+        // encola sin coordenadas y marcada como evidencia débil; al
+        // sincronizar quedará pendiente de aprobación del administrador.
       }
       setLocating(false);
     }
 
     setSaving(true);
     if (!navigator.onLine) {
-      if (branch && hasGeofence(branch)) {
-        const distance = coords ? distanceMeters(branch.geofence.latitude, branch.geofence.longitude, coords.latitude, coords.longitude) : Infinity;
-        if (!coords || distance > branch.geofence.radius || (coords.accuracyMeters ?? Infinity) > 100) {
-          setSaving(false);
-          setShowLocationFallback(true);
-          setError("La ubicación no pudo validarse sin conexión. Conéctate para enviar tu entrada con una nota a aprobación.");
-          return;
-        }
-      }
+      // Captura tolerante (decisión de Adan, 17 dic 2026): la entrada
+      // se encola SIEMPRE. Si la evidencia de ubicación es débil (sin
+      // GPS, GPS impreciso o fuera del radio) viaja marcada y el
+      // servidor la deja pendiente de aprobación en vez de rechazarla.
+      const weakLocationEvidence = branch ? hasWeakLocationEvidence(branch, coords) : false;
       const id = crypto.randomUUID();
       const clockIn = new Date();
-      await enqueueOperation({ id, kind: "timeclock.clock-in", createdAt: clockIn.toISOString(), payload: { branchId: selectedBranch, clockIn: clockIn.toISOString(), coords } });
+      await enqueueOperation({ id, kind: "timeclock.clock-in", createdAt: clockIn.toISOString(), payload: { branchId: selectedBranch, clockIn: clockIn.toISOString(), coords, ...(weakLocationEvidence ? { weakLocationEvidence: true } : {}) } });
       if (branch) {
         const localShift = { id, clockIn, branch };
         setOpenShift(localShift);
@@ -365,10 +367,12 @@ export default function ClockWidget() {
 
     setError(null);
 
-    if (!navigator.onLine) {
-      setError("Necesitas conexión para registrar tu salida y comprobar que no tengas un corte abierto.");
-      return;
-    }
+    // La salida SÍ se puede registrar sin conexión: se encola con la
+    // hora del dispositivo (ramas offline de más abajo). La guardia de
+    // corte de caja abierto no se pierde: la sigue validando el
+    // servidor al sincronizar, y si el corte sigue abierto la
+    // operación queda en conflicto en este dispositivo, nunca se
+    // pierde ni se descarta en silencio.
 
     let adjustedClockIn: Date;
     let adjustedClockOut: Date;
@@ -415,7 +419,7 @@ export default function ClockWidget() {
       return;
     }
 
-    let coords: { latitude: number; longitude: number } | undefined;
+    let coords: { latitude: number; longitude: number; accuracyMeters?: number } | undefined;
 
     if (hasGeofence(openShift.branch)) {
       setLocating(true);
@@ -424,11 +428,16 @@ export default function ClockWidget() {
         coords = {
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
+          accuracyMeters: position.coords.accuracy,
         };
       } catch (err) {
         setLocating(false);
-        setError(friendlyGeoError(err));
-        return;
+        if (navigator.onLine) {
+          setError(friendlyGeoError(err));
+          return;
+        }
+        // Sin conexión el GPS que no fijó no bloquea la salida: se
+        // encola sin coordenadas y marcada como evidencia débil.
       }
       setLocating(false);
     }
@@ -436,7 +445,8 @@ export default function ClockWidget() {
     setSaving(true);
     if (!navigator.onLine) {
       const clockOut = adjustedClockOut;
-      await enqueueOperation({ id: crypto.randomUUID(), kind: "timeclock.clock-out", createdAt: new Date().toISOString(), payload: { entryId: openShift.id, clockIn: adjustedClockIn.toISOString(), clockOut: clockOut.toISOString(), coords } });
+      const weakLocationEvidence = hasWeakLocationEvidence(openShift.branch, coords);
+      await enqueueOperation({ id: crypto.randomUUID(), kind: "timeclock.clock-out", createdAt: new Date().toISOString(), payload: { entryId: openShift.id, clockIn: adjustedClockIn.toISOString(), clockOut: clockOut.toISOString(), coords, ...(weakLocationEvidence ? { weakLocationEvidence: true } : {}) } });
       setOpenShift(null);
       localStorage.removeItem("maestro:timeclock-open-shift");
       setConfirming(false);
