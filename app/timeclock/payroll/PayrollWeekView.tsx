@@ -946,6 +946,26 @@ function EmployeeDetailModal({
                 </p>
               </div>
             )}
+            {detail.yearToDate && (
+              <div className="mt-4 rounded-xl border border-outline-variant bg-surface-container p-3">
+                <p className="text-sm font-bold text-on-surface">
+                  Acumulados del año {detail.yearToDate.year} a la fecha de este recibo
+                </p>
+                <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
+                  <p>Percepciones acumuladas en el año: <strong>{money(detail.yearToDate.earnings)}</strong></p>
+                  <p>Aguinaldo acumulado: <strong>{money(detail.yearToDate.aguinaldoReference)}</strong></p>
+                  <p>Vacaciones acumuladas: <strong>{money(detail.yearToDate.vacationsReference)}</strong></p>
+                  <p>Prima vacacional acumulada: <strong>{money(detail.yearToDate.vacationPremiumReference)}</strong></p>
+                  <p>Deducciones acumuladas en el año: <strong>{money(detail.yearToDate.deductions)}</strong></p>
+                </div>
+                <p className="mt-2 text-[11px] text-on-surface-variant">
+                  Al firmar de recibido y de conformidad, el trabajador se da por pagado de las
+                  partes proporcionales de aguinaldo, vacaciones y prima vacacional incluidas en
+                  su salario compuesto, pagadas semana a semana conforme a su contrato. Es un
+                  reconocimiento de pago recibido, no una renuncia a derechos laborales.
+                </p>
+              </div>
+            )}
             {detail.period.status !== "BORRADOR" && (
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-outline-variant bg-surface-container p-3">
                 <div>
