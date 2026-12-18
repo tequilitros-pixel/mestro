@@ -7,6 +7,7 @@ import {
 import { numberToMexicanCurrencyText } from "@/lib/payroll/numberToWords";
 import type { PayrollEmployeeDetail } from "@/app/actions/payroll";
 import { reconcilePayrollReceipt } from "@/lib/payroll/contractualSupplement";
+import { weekTotalsFromDetail } from "@/lib/payroll/yearToDate";
 
 // Formato Carta (Letter): 612 x 792 puntos
 export const PAGE_WIDTH = 612;
@@ -444,8 +445,52 @@ export async function renderPayrollStatementPage(
 
   y -= dayBoxHeight + 12;
 
-  // ─── 6. CLÁUSULA LEGAL DE FINIQUITO CONTINUO ────────────────────────────────
-  const legalClauseHeight = 56;
+  // ─── 6. ACUMULADOS DEL AÑO EN CURSO (YEAR-TO-DATE) ───────────────────────────
+  // Solo presentación: suma de los recibos semanales del año del propio
+  // trabajador, incluida esta semana. No altera ningún monto del recibo.
+  const ytd = detail.yearToDate ?? {
+    year: Number(detail.weekStart.slice(0, 4)),
+    ...weekTotalsFromDetail(detail),
+  };
+  page.drawText(`ACUMULADOS DEL AÑO ${ytd.year} A LA FECHA DE ESTE RECIBO`, {
+    x: MARGIN,
+    y,
+    font: bold,
+    size: 7.5,
+    color: BRAND_PRIMARY,
+  });
+  y -= 10;
+
+  const ytdBoxHeight = 40;
+  page.drawRectangle({
+    x: MARGIN,
+    y: y - ytdBoxHeight,
+    width: CONTENT_WIDTH,
+    height: ytdBoxHeight,
+    color: BG_ALT,
+    borderColor: LINE,
+    borderWidth: 0.8,
+  });
+
+  const ytdColumns = [
+    { title: "Percepciones del año", sub: "Lo ganado en el año", value: money(ytd.earnings) },
+    { title: "Aguinaldo acumulado", sub: "Referencia presupuestal", value: money(ytd.aguinaldoReference) },
+    { title: "Vacaciones acumuladas", sub: "Referencia presupuestal", value: money(ytd.vacationsReference) },
+    { title: "Prima vac. acumulada", sub: "Referencia presupuestal", value: money(ytd.vacationPremiumReference) },
+    { title: "Deducciones del año", sub: "Deducciones documentadas", value: money(ytd.deductions) },
+  ];
+
+  ytdColumns.forEach((col, index) => {
+    const x = MARGIN + index * rateColWidth;
+    page.drawText(col.title, { x: x + 6, y: y - 12, font: bold, size: 6.8, color: INK });
+    page.drawText(col.sub, { x: x + 6, y: y - 21, font: regular, size: 5.8, color: MUTED });
+    page.drawText(col.value, { x: x + 6, y: y - 34, font: bold, size: 9, color: INK });
+  });
+
+  y -= ytdBoxHeight + 12;
+
+  // ─── 7. CLÁUSULA LEGAL DE FINIQUITO CONTINUO ────────────────────────────────
+  const legalClauseHeight = 88;
   page.drawRectangle({
     x: MARGIN,
     y: y - legalClauseHeight,
@@ -464,7 +509,7 @@ export async function renderPayrollStatementPage(
     color: INK,
   });
 
-  const legalText = `El recibo detalla horas, montos y ajustes registrados. La empresa registra la entrega al autorizarla; desde esta actualización, el trabajador firma de recibido y el sistema confirma PAGADO. Las firmas históricas conservan el significado con el que se recabaron. Esta constancia no sustituye al CFDI, no constituye finiquito ni implica renuncia a aguinaldo, vacaciones u otros derechos laborales.`;
+  const legalText = `El recibo detalla horas, montos y ajustes registrados. La empresa registra la entrega al autorizarla; desde esta actualización, el trabajador firma de recibido y el sistema confirma PAGADO. Las firmas históricas conservan el significado con el que se recabaron. Al firmar de recibido y de conformidad, el trabajador se da por pagado de las partes proporcionales de aguinaldo, vacaciones y prima vacacional incluidas en su salario compuesto, pagadas semana a semana conforme a su contrato, cuyos acumulados del año se muestran en este mismo recibo. Este reconocimiento es de pago recibido: no sustituye al CFDI, no constituye finiquito ni implica renuncia a aguinaldo, vacaciones u otros derechos laborales.`;
 
   drawWrapped(page, legalText, {
     x: MARGIN + 8,
@@ -476,9 +521,9 @@ export async function renderPayrollStatementPage(
     lineGap: 2.2,
   });
 
-  y -= legalClauseHeight + 24;
+  y -= legalClauseHeight + 14;
 
-  // ─── 7. ESPACIO DE FIRMAS ───────────────────────────────────────────────────
+  // ─── 8. ESPACIO DE FIRMAS ───────────────────────────────────────────────────
   const colSigWidth = (CONTENT_WIDTH - 40) / 2;
 
   // Sello administrativo informativo (no es firma autógrafa ni CFDI).
