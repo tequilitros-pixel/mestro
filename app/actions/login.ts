@@ -49,6 +49,9 @@ export async function loginAction(formData: FormData) {
         ...(normalizedPhone ? [{ phone: normalizedPhone }] : []),
       ],
     },
+    // Puente 2026-12-19: omitir hireDate (columna aún sin migrar en
+    // producción; ver la nota en lib/auth.ts).
+    omit: { hireDate: true },
   });
 
   if (!user || !user.active) {
