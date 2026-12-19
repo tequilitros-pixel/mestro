@@ -41,7 +41,11 @@ export async function verifySmsLoginCode(phoneInput: string, codeInput: string) 
     windowMs: 15 * 60_000,
   });
   if (!allowed) return { error: "Demasiados intentos. Espera unos minutos." };
-  const user = await prisma.user.findUnique({ where: { phone } });
+  // Puente 2026-12-19: omitir hireDate (ver la nota en lib/auth.ts).
+  const user = await prisma.user.findUnique({
+    where: { phone },
+    omit: { hireDate: true },
+  });
   if (!user?.active) return { error: "No fue posible iniciar sesión." };
   try {
     const verification = await checkSmsCode(phone, code);

@@ -22,6 +22,8 @@ export async function forgotPasswordAction(formData: FormData) {
 
   const user = await prisma.user.findUnique({
     where: { email },
+    // Puente 2026-12-19: omitir hireDate (ver la nota en lib/auth.ts).
+    omit: { hireDate: true },
   });
   const fingerprint = await requestFingerprint();
   const allowed = await consumeAuthAttempt({
