@@ -11,7 +11,7 @@ const scope = (form: FormData) => {
   const value = text(form, "scope");
   return value === "CASH" || value === "ENVELOPE" || value === "ACCOUNTING" ? value : "BOTH";
 };
-const refresh = () => revalidatePath("/administration/financial-categories");
+const refresh = () => revalidatePath("/accounting/categorias");
 
 export async function createFinancialCategoryAction(form: FormData) {
   const user = await requireAdminAction();

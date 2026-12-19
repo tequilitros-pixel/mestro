@@ -440,7 +440,7 @@ export function BranchFinancialDashboard({
 
             <div className="mt-4 pt-3 border-t border-outline-variant">
               <Link
-                href={`/accounting?branch=${metrics.branchId}&view=inventory`}
+                href={`/accounting/inventario?branch=${metrics.branchId}`}
                 className="text-xs font-semibold text-primary hover:underline"
               >
                 Ver auditoría de recetas e insumos detallada →
@@ -506,7 +506,7 @@ export function BranchFinancialDashboard({
 
             <div className="mt-4 pt-3 border-t border-outline-variant">
               <Link
-                href={`/accounting?branch=${metrics.branchId}&view=payroll`}
+                href={`/accounting/nomina?branch=${metrics.branchId}`}
                 className="text-xs font-semibold text-primary hover:underline"
               >
                 Ver calendario de turnos y desglose por colaborador →
