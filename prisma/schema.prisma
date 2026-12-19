@@ -67,6 +67,11 @@ model User {
   cashSafeEnvelopesReceived CashSafeEnvelope[]         @relation("CashSafeEnvelopeReceivedBy")
   cashSafeEnvelopeMovements CashSafeEnvelopeMovement[] @relation("CashSafeEnvelopeMovementBy")
   hourlyRate                Decimal?                   @db.Decimal(10, 2)
+  /// Fecha de ingreso del trabajador (antigüedad). Es de la PERSONA,
+  /// no de una sucursal. Nulo = aún no capturada. El código la lee y
+  /// escribe de forma defensiva (lib/payroll/baseData.ts): la app
+  /// funciona igual si la migración 20261220090000 aún no se aplicó.
+  hireDate                  DateTime?
   timeClockEntries          TimeClockEntry[]           @relation("TimeClockEntries")
   timeClockEntriesClosed    TimeClockEntry[]           @relation("TimeClockClosedBy")
   timeClockEditRequests     TimeClockEditRequest[]     @relation("TimeClockEditRequestedBy")
@@ -3017,6 +3022,13 @@ model SalaryRate {
   /// Monto según el esquema: tarifa por hora, sueldo diario o sueldo
   /// semanal — la unidad la da `scheme`, no hay tres campos sueltos.
   amount Decimal @db.Decimal(10, 2)
+
+  /// Salario diario explícito de referencia (aguinaldo/vacaciones),
+  /// capturado a mano junto a la tarifa. Nulo = se deriva del esquema
+  /// (ver resolveDailySalary en lib/payroll/dailySalary.ts). No entra
+  /// en ningún cálculo de pago; es el dato literal que en 2026 hubo
+  /// que reconstruir como tarifa × 8 para la constancia anual.
+  dailySalary Decimal? @db.Decimal(10, 2)
 
   effectiveFrom DateTime
   /// Nulo = es la tarifa vigente actualmente.

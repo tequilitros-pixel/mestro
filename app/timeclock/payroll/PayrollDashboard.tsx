@@ -25,6 +25,7 @@ import {
 import PayrollReport from "./PayrollReport";
 import OvertimeManager from "./OvertimeManager";
 import PayrollWeekView from "./PayrollWeekView";
+import PayrollContinuityPanel from "./PayrollContinuityPanel";
 
 const RANGE_OPTIONS = [
   { key: "7", label: "7 días" },
@@ -726,6 +727,13 @@ export default function PayrollDashboard() {
           label: "Detalle semanal",
           icon: <ClipboardIcon className="h-4 w-4" />,
           content: <PayrollReport />,
+        },
+
+        {
+          key: "continuidad",
+          label: "Continuidad",
+          icon: <CalendarIcon className="h-4 w-4" />,
+          content: <PayrollContinuityPanel />,
         },
       ]}
     />

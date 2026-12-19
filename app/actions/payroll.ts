@@ -9,7 +9,21 @@ import {
   formatDateOnly,
   mondayOfWeek,
   parseDateOnly,
+  todayDateOnly,
 } from "@/lib/dateOnly";
+import {
+  detectSupplementWarnings,
+  type SupplementEmployeeInput,
+  type SupplementWarning,
+} from "@/lib/payroll/supplementWarnings";
+import {
+  buildYearContinuity,
+  type PayrollPeriodStatusLike,
+  type YearContinuity,
+} from "@/lib/payroll/yearContinuity";
+
+export type { SupplementWarning } from "@/lib/payroll/supplementWarnings";
+export type { YearContinuity, YearWeek } from "@/lib/payroll/yearContinuity";
 import {
   computeHourlyPay,
   payrollBusinessDate,
@@ -206,6 +220,44 @@ export async function getPayrollWeekHistoryAction(): Promise<
   };
 }
 
+/**
+ * Panel de continuidad (F2, nómina 2027): todas las semanas del año
+ * con su estado, marcando FALTANTE las ya transcurridas sin periodo.
+ * Solo lectura; reutiliza PayrollPeriod sin duplicar estados.
+ */
+export async function getPayrollYearContinuity(
+  year: number,
+): Promise<{ error: string } | { success: true; data: YearContinuity }> {
+  const admin = await requireAdmin();
+  if (!admin) return { error: "No tienes permiso" };
+  if (!Number.isInteger(year) || year < 2020 || year > 2100) {
+    return { error: "Año inválido" };
+  }
+
+  const firstMonday = mondayOfWeek(`${year}-01-01`);
+  const periods = await prisma.payrollPeriod.findMany({
+    where: {
+      weekStart: {
+        gte: parseDateOnly(firstMonday),
+        lte: parseDateOnly(`${year}-12-31`),
+      },
+    },
+    select: { weekStart: true, status: true },
+  });
+
+  return {
+    success: true,
+    data: buildYearContinuity(
+      year,
+      periods.map((period: { weekStart: Date; status: PayrollPeriodStatusLike }) => ({
+        weekStart: formatDateOnly(period.weekStart),
+        status: period.status,
+      })),
+      todayDateOnly(),
+    ),
+  };
+}
+
 export type PayrollDayDetail = {
   date: string;
   scheduled: { branchName: string; startTime: string; endTime: string } | null;
@@ -286,6 +338,99 @@ function supplementForDays(days: PayrollDayDetail[], rates: SupplementRateRow[])
     .map((entry) => calculatePayrollSupplement(
       entry.pay ?? 0, effectiveSupplementPercent(rates, new Date(entry.clockIn)),
     ))));
+}
+
+/**
+ * Candado anti-huecos (F2, nómina 2027): trabajadores CON horas en la
+ * semana cuyo adicional de prestaciones salió en $0 o con un %
+ * distinto de su % configurado vigente. La detección vive en
+ * lib/payroll/supplementWarnings.ts; aquí solo se juntan los datos
+ * (turnos cerrados de la semana + tarifas de adicional por persona).
+ * La alerta no bloquea nada: hace visible el hueco antes de aprobar.
+ */
+async function computeSupplementWarnings(
+  mondayStr: string,
+  db: Prisma.TransactionClient = prisma,
+  onlyUserId?: string,
+): Promise<SupplementWarning[]> {
+  const { start: clockStart, end: clockEnd } = payrollWeekInstantRange(mondayStr);
+  const entries = await db.timeClockEntry.findMany({
+    where: {
+      clockIn: { gte: clockStart, lt: clockEnd },
+      clockOut: { not: null },
+      ...(onlyUserId ? { userId: onlyUserId } : {}),
+    },
+    select: { userId: true, clockIn: true, clockOut: true },
+  });
+
+  const byUser = new Map<string, { totalHours: number; clockIns: Date[] }>();
+  for (const entry of entries) {
+    if (!entry.clockOut) continue;
+    const hours = hoursBetween(entry.clockIn, entry.clockOut);
+    if (!(hours > 0)) continue;
+    const bucket = byUser.get(entry.userId) ?? { totalHours: 0, clockIns: [] };
+    bucket.totalHours += hours;
+    bucket.clockIns.push(entry.clockIn);
+    byUser.set(entry.userId, bucket);
+  }
+  if (byUser.size === 0) return [];
+
+  const userIds = Array.from(byUser.keys());
+  const [users, supplementRates] = await Promise.all([
+    db.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, name: true },
+    }),
+    db.payrollSupplementRate.findMany({
+      where: { userId: { in: userIds } },
+      select: { userId: true, percent: true, effectiveFrom: true, effectiveTo: true },
+      orderBy: { effectiveFrom: "desc" },
+    }),
+  ]);
+
+  const ratesByUser = new Map<string, SupplementRateRow[]>();
+  for (const rate of supplementRates) {
+    const list = ratesByUser.get(rate.userId) ?? [];
+    list.push({
+      percent: Number(rate.percent),
+      effectiveFrom: rate.effectiveFrom,
+      effectiveTo: rate.effectiveTo,
+    });
+    ratesByUser.set(rate.userId, list);
+  }
+  const nameByUser = new Map<string, string>(
+    users.map((user: { id: string; name: string }) => [user.id, user.name] as [string, string]),
+  );
+
+  const rows: SupplementEmployeeInput[] = userIds.map((userId) => {
+    const rates = ratesByUser.get(userId) ?? [];
+    const bucket = byUser.get(userId)!;
+    // % configurado vigente: la fila abierta (effectiveTo nulo) más
+    // reciente, la misma que muestra la ficha de Personal.
+    const openRate = rates.find((rate) => rate.effectiveTo === null);
+    return {
+      userId,
+      name: nameByUser.get(userId) ?? "—",
+      totalHours: bucket.totalHours,
+      appliedPercents: bucket.clockIns.map((clockIn) =>
+        effectiveSupplementPercent(rates, clockIn),
+      ),
+      configuredPercent: openRate ? openRate.percent : 0,
+    };
+  });
+
+  return detectSupplementWarnings(rows);
+}
+
+/** Alertas de adicional de prestaciones de una semana, para mostrarlas antes de aprobar. */
+export async function getPayrollSupplementWarnings(
+  weekStart: string,
+): Promise<{ error: string } | { success: true; data: SupplementWarning[] }> {
+  const admin = await requireAdmin();
+  if (!admin) return { error: "No tienes permiso" };
+
+  const mondayStr = mondayOfWeek(weekStart);
+  return { success: true, data: await computeSupplementWarnings(mondayStr) };
 }
 
 /**
@@ -1623,6 +1768,13 @@ export async function approvePayrollEntryAction(weekStart: string, userId: strin
     if (live.days.some((day) => day.entries.some((shift) => shift.clockOut && shift.hourlyRate === null))) {
       return { error: "Hay horas trabajadas sin tarifa. Configura la tarifa general o la de esa sucursal antes de aprobar." };
     }
+    // Candado anti-huecos (F2): si este empleado trae el adicional de
+    // prestaciones en $0 o con % distinto del configurado, la
+    // aprobación NO se bloquea, pero la advertencia queda registrada
+    // en el snapshot de esta aprobación (la bitácora existente de
+    // PayrollEntryApproval): consta que se aprobó sabiendo.
+    const supplementWarning = (await computeSupplementWarnings(mondayStr, tx, userId))
+      .find((warning) => warning.userId === userId) ?? null;
     const hoursByDay = live.days.map((day) => day.hoursWorked);
     const snapshot = {
       hourlyRate: live.employee.hourlyRate,
@@ -1636,6 +1788,15 @@ export async function approvePayrollEntryAction(weekStart: string, userId: strin
       hoursByDay,
       daysSnapshot: live.days,
       adjustmentsSnapshot: live.adjustments,
+      ...(supplementWarning
+        ? {
+            supplementWarningAcknowledged: {
+              kind: supplementWarning.kind,
+              appliedPercents: supplementWarning.appliedPercents,
+              configuredPercent: supplementWarning.configuredPercent,
+            },
+          }
+        : {}),
     };
     const approvedAt = new Date();
     await tx.payrollEntry.update({

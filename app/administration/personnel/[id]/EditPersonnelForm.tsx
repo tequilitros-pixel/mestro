@@ -3,9 +3,10 @@
 import { useState, type ComponentType } from "react";
 import { useRouter } from "next/navigation";
 import { todayDateOnly } from "@/lib/dateOnly";
-import { updatePersonnel, updateHourlyRate, updateBranchHourlyRate, updatePayrollSupplementPercent } from "@/app/actions/personnel";
+import { updatePersonnel, updateHourlyRate, updateBranchHourlyRate, updatePayrollSupplementPercent, updateHireDate, updateDailySalary } from "@/app/actions/personnel";
 import { setEmployeePinAction, clearEmployeePinAction } from "@/app/actions/kiosk";
 import { calculateCompositeSalary } from "@/lib/payroll/compositeSalary";
+import { resolveDailySalary, DAILY_SALARY_SOURCE_LABELS } from "@/lib/payroll/dailySalary";
 import {
   ROLE_LABELS,
   ROLES_CON_SUCURSAL,
@@ -37,9 +38,34 @@ interface UserData {
   role: UserRole;
   hourlyRate: number | null;
   payrollSupplementPercent: number;
-  salaryRates: { branchId: string; amount: number }[];
+  salaryRates: { branchId: string; amount: number; dailySalary: number | null }[];
+  /** Fecha de ingreso (YYYY-MM-DD) o null si aún no se captura. */
+  hireDate: string | null;
+  /** Salario diario explícito de la tarifa general, o null si se deriva. */
+  dailySalary: number | null;
   hasPin: boolean;
   branches: { branch: Branch }[];
+}
+
+/** Antigüedad legible a partir de la fecha de ingreso, para la ficha. */
+function seniorityLabel(hireDate: string | null): string | null {
+  if (!hireDate) return null;
+  const today = todayDateOnly();
+  if (hireDate > today) return null;
+  const [hy, hm, hd] = hireDate.split("-").map(Number);
+  const [ty, tm, td] = today.split("-").map(Number);
+  let years = ty - hy;
+  let months = tm - hm;
+  if (td < hd) months -= 1;
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+  if (years <= 0 && months <= 0) return "menos de un mes";
+  const parts: string[] = [];
+  if (years > 0) parts.push(`${years} año${years === 1 ? "" : "s"}`);
+  if (months > 0) parts.push(`${months} mes${months === 1 ? "" : "es"}`);
+  return parts.join(" y ");
 }
 
 export default function EditPersonnelForm({
@@ -72,6 +98,13 @@ export default function EditPersonnelForm({
   );
   const [savingBranchId, setSavingBranchId] = useState<string | null>(null);
   const [branchRateMessage, setBranchRateMessage] = useState<string | null>(null);
+  const [hireDate, setHireDate] = useState(user.hireDate ?? "");
+  const [dailySalary, setDailySalary] = useState(user.dailySalary?.toString() ?? "");
+  const [branchDailySalaries, setBranchDailySalaries] = useState<Record<string, string>>(
+    Object.fromEntries(user.salaryRates.map((rate) => [rate.branchId, rate.dailySalary?.toString() ?? ""])),
+  );
+  const [savingDailyKey, setSavingDailyKey] = useState<string | null>(null);
+  const [dailySalaryMessage, setDailySalaryMessage] = useState<string | null>(null);
 
   const numericRate = parseFloat(hourlyRate) || 0;
   const composite = calculateCompositeSalary(numericRate, 40);
@@ -80,6 +113,12 @@ export default function EditPersonnelForm({
     ? Math.round(numericRate * configuredExtra) / 100
     : 0;
   const payableHourly = Math.round((numericRate + extraHourly) * 100) / 100;
+  const seniority = seniorityLabel(hireDate || null);
+  const resolvedGeneralDaily = resolveDailySalary({
+    scheme: "HORA",
+    amount: numericRate,
+    dailySalary: dailySalary.trim() === "" ? null : Number(dailySalary),
+  });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -130,7 +169,47 @@ export default function EditPersonnelForm({
     const raw = (branchRates[branchId] ?? "").trim();
     const result = await updateBranchHourlyRate(user.id, branchId, raw === "" ? null : Number(raw));
     setSavingBranchId(null);
-    setBranchRateMessage(result.error ?? "Tarifa de sucursal guardada.");
+    if (result.error) {
+      setBranchRateMessage(result.error);
+      return;
+    }
+    // El mismo botón guarda también el salario diario de la sucursal si
+    // cambió (solo con tarifa capturada: se guarda sobre esa tarifa).
+    if (raw !== "") {
+      const dailyResult = await saveBranchDailySalary(branchId);
+      if (dailyResult) {
+        setBranchRateMessage(dailyResult);
+        return;
+      }
+    }
+    setBranchRateMessage("Tarifa de sucursal guardada.");
+    router.refresh();
+  }
+
+  /** Guarda el salario diario de una sucursal si cambió; devuelve el error o null. */
+  async function saveBranchDailySalary(branchId: string): Promise<string | null> {
+    const rawDaily = (branchDailySalaries[branchId] ?? "").trim();
+    const dailyValue = rawDaily === "" ? null : Number(rawDaily);
+    const originalDaily = user.salaryRates.find((rate) => rate.branchId === branchId)?.dailySalary ?? null;
+    if (dailyValue === originalDaily) return null;
+    if (dailyValue !== null && !Number.isFinite(dailyValue)) return "Captura un salario diario válido.";
+    const result = await updateDailySalary(user.id, branchId, dailyValue);
+    return result.error ?? null;
+  }
+
+  async function handleSaveGeneralDailySalary() {
+    setSavingDailyKey("general");
+    setDailySalaryMessage(null);
+    const raw = dailySalary.trim();
+    const value = raw === "" ? null : Number(raw);
+    if (value !== null && !Number.isFinite(value)) {
+      setSavingDailyKey(null);
+      setDailySalaryMessage("Captura un salario diario válido.");
+      return;
+    }
+    const result = await updateDailySalary(user.id, null, value);
+    setSavingDailyKey(null);
+    setDailySalaryMessage(result.error ?? "Salario diario guardado.");
     if (!result.error) router.refresh();
   }
 
@@ -215,6 +294,16 @@ export default function EditPersonnelForm({
       await updateHourlyRate(user.id, rateValue);
     }
 
+    // Igual con la fecha de ingreso, si cambió.
+    const hireDateValue = hireDate.trim() === "" ? null : hireDate.trim();
+    if (hireDateValue !== user.hireDate) {
+      const hireResult = await updateHireDate(user.id, hireDateValue);
+      if (hireResult.error) {
+        setError(hireResult.error);
+        return;
+      }
+    }
+
     setSuccess(true);
     setNewPassword("");
     router.refresh();
@@ -271,6 +360,20 @@ export default function EditPersonnelForm({
               onChange={(e) => setPhone(e.target.value)}
               className="w-full rounded-xl border border-outline-variant bg-background px-4 py-3 text-sm text-on-surface outline-none transition focus:border-primary"
             />
+          </Field>
+
+          <Field label="Fecha de ingreso">
+            <input
+              type="date"
+              value={hireDate}
+              onChange={(e) => setHireDate(e.target.value)}
+              className="w-full rounded-xl border border-outline-variant bg-background px-4 py-3 text-sm text-on-surface outline-none transition focus:border-primary"
+            />
+            <span className="text-xs font-normal text-on-surface-variant">
+              {seniority
+                ? `Antigüedad: ${seniority}. Se captura una sola vez; habilita el cálculo de vacaciones que le corresponden.`
+                : "Sin capturar. Se captura una sola vez; habilita el cálculo de vacaciones que le corresponden."}
+            </span>
           </Field>
         </div>
 
@@ -383,6 +486,46 @@ export default function EditPersonnelForm({
           </p>
         )}
 
+        <div className="border-t border-outline-variant pt-4">
+          <p className="mb-2 text-sm font-semibold text-on-surface">Salario diario (opcional)</p>
+          <p className="mb-2 text-xs text-on-surface-variant">
+            El dato literal para aguinaldo, vacaciones y prima. Si lo dejas vacío, se deriva de la
+            tarifa (por hora × 8). No cambia ningún pago: es la referencia que en 2026 hubo que
+            reconstruir a mano para la constancia anual.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative">
+              <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-on-surface-variant">$</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="Derivar de la tarifa"
+                value={dailySalary}
+                onChange={(e) => setDailySalary(e.target.value)}
+                className="w-44 rounded-xl border border-outline-variant bg-background pl-8 pr-4 py-3 text-base font-bold text-on-surface outline-none transition placeholder:text-outline focus:border-primary"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleSaveGeneralDailySalary}
+              disabled={savingDailyKey !== null}
+              className="rounded-xl border border-primary px-4 py-3 text-sm font-bold text-primary transition duration-150 ease-out hover:opacity-90 active:scale-[0.97] disabled:opacity-60"
+            >
+              {savingDailyKey === "general" ? "Guardando..." : "Guardar salario diario"}
+            </button>
+            {resolvedGeneralDaily && (
+              <span className="text-sm text-on-surface-variant">
+                Vigente: <strong className="text-on-surface">${resolvedGeneralDaily.amount.toFixed(2)}</strong>
+                {" "}({DAILY_SALARY_SOURCE_LABELS[resolvedGeneralDaily.source]})
+              </span>
+            )}
+          </div>
+          {dailySalaryMessage && (
+            <p className="mt-2 text-xs font-semibold text-on-surface-variant">{dailySalaryMessage}</p>
+          )}
+        </div>
+
         {numericRate > 0 && (
           <div className="mt-3 rounded-2xl border border-primary/25 bg-primary/5 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-1 border-b border-primary/15 pb-2">
@@ -463,7 +606,7 @@ export default function EditPersonnelForm({
         </div>
         <div className="border-t border-outline-variant pt-4">
           <p className="mb-3 text-sm font-semibold text-on-surface">Tarifa por sucursal</p>
-          <p className="mb-3 text-xs text-on-surface-variant">Deja el campo vacío para usar la tarifa general. Los cambios aplican a las entradas posteriores y conservan el historial anterior.</p>
+          <p className="mb-3 text-xs text-on-surface-variant">Deja el campo vacío para usar la tarifa general. Los cambios aplican a las entradas posteriores y conservan el historial anterior. El segundo campo es el salario diario de esa sucursal (opcional; vacío = se deriva de la tarifa).</p>
           <div className="space-y-2">
             {allBranches.map((branch) => (
               <div key={branch.id} className="flex flex-wrap items-center gap-2">
@@ -473,6 +616,13 @@ export default function EditPersonnelForm({
                   type="number" min="0" step="0.01" placeholder={hourlyRate || "Tarifa general"}
                   value={branchRates[branch.id] ?? ""}
                   onChange={(event) => setBranchRates((current) => ({ ...current, [branch.id]: event.target.value }))}
+                  className="w-40 rounded-xl border border-outline-variant bg-background px-4 py-2 text-sm text-on-surface outline-none focus:border-primary"
+                />
+                <input
+                  aria-label={`Salario diario en ${branch.name}`}
+                  type="number" min="0" step="0.01" placeholder="Salario diario"
+                  value={branchDailySalaries[branch.id] ?? ""}
+                  onChange={(event) => setBranchDailySalaries((current) => ({ ...current, [branch.id]: event.target.value }))}
                   className="w-40 rounded-xl border border-outline-variant bg-background px-4 py-2 text-sm text-on-surface outline-none focus:border-primary"
                 />
                 <button type="button" onClick={() => handleSaveBranchRate(branch.id)} disabled={savingBranchId !== null}
