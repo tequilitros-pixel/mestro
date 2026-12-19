@@ -16,6 +16,7 @@ import {
 import {
   getPayrollWeekTable,
   getPayrollWeekHistoryAction,
+  getPayrollSupplementWarnings,
   getEmployeePayrollDetail,
   createPayrollAdjustmentAction,
   deletePayrollAdjustmentAction,
@@ -31,7 +32,9 @@ import {
   type PayrollEmployeeDetail,
   type PayrollPeriodInfo,
   type PayrollWeekHistoryItem,
+  type SupplementWarning,
 } from "@/app/actions/payroll";
+import { describeSupplementWarning } from "@/lib/payroll/supplementWarnings";
 import {
   createManualTimeClockEntryAction,
   updateManualTimeClockEntryAction,
@@ -195,6 +198,21 @@ export default function PayrollWeekView() {
       if ("success" in result) setHistory(result.data);
     });
   }, [refreshKey]);
+
+  // Candado anti-huecos (F2): alertas de adicional de prestaciones de
+  // la semana visible, para revisarlas ANTES de aprobar a cada quien.
+  const [supplementWarnings, setSupplementWarnings] = useState<SupplementWarning[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    getPayrollSupplementWarnings(weekStart).then((result) => {
+      if (cancelled) return;
+      setSupplementWarnings("success" in result ? result.data : []);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [weekStart, refreshKey]);
 
   async function handlePeriodAction(
     action: (weekStart: string) => Promise<{ error?: string; success?: boolean }>,
@@ -419,6 +437,31 @@ export default function PayrollWeekView() {
             </div>
           </Card>
 
+          {supplementWarnings.length > 0 &&
+            (table.period.status === "BORRADOR" || table.period.status === "REVISION") && (
+              <div
+                role="alert"
+                className="rounded-2xl border border-secondary/40 bg-secondary/10 p-4"
+              >
+                <p className="flex items-center gap-2 text-sm font-bold text-secondary">
+                  <AlertIcon className="h-4 w-4 shrink-0" />
+                  Adicional de prestaciones: revisa antes de aprobar
+                </p>
+                <p className="mt-1 text-xs text-on-surface-variant">
+                  Estas personas trabajaron esta semana y su adicional de prestaciones no
+                  cuadra con lo configurado. Puedes aprobar de todos modos; la advertencia
+                  quedará registrada en la aprobación de cada empleado.
+                </p>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-on-surface">
+                  {supplementWarnings.map((warning) => (
+                    <li key={warning.userId}>
+                      <strong>{warning.name}</strong> — {describeSupplementWarning(warning)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
           <section className="overflow-hidden rounded-2xl border border-outline-variant bg-surface-container" aria-label="Resumen semanal">
             <div className="grid grid-cols-2 divide-x divide-y divide-outline-variant sm:grid-cols-4 sm:divide-y-0">
               {[
@@ -568,6 +611,9 @@ export default function PayrollWeekView() {
           key={selectedUserId}
           userId={selectedUserId}
           weekStart={weekStart}
+          supplementWarning={
+            supplementWarnings.find((warning) => warning.userId === selectedUserId) ?? null
+          }
           reviewPosition={selectedReviewIndex + 1}
           reviewTotal={reviewUserIds.length}
           previousUserId={selectedReviewIndex > 0 ? reviewUserIds[selectedReviewIndex - 1] : null}
@@ -584,6 +630,7 @@ export default function PayrollWeekView() {
 function EmployeeDetailModal({
   userId,
   weekStart,
+  supplementWarning,
   reviewPosition,
   reviewTotal,
   previousUserId,
@@ -594,6 +641,7 @@ function EmployeeDetailModal({
 }: {
   userId: string;
   weekStart: string;
+  supplementWarning: SupplementWarning | null;
   reviewPosition: number;
   reviewTotal: number;
   previousUserId: string | null;
@@ -797,7 +845,10 @@ function EmployeeDetailModal({
 
   async function approveEmployee() {
     if (!detail || detail.period.status !== "REVISION" || detail.approval.status !== "REVISION") return;
-    if (!confirm(`¿Aprobar únicamente la nómina de ${detail.employee.name}?`)) return;
+    const warningText = supplementWarning
+      ? `\n\n⚠ ${detail.employee.name} — ${describeSupplementWarning(supplementWarning)}. La advertencia quedará registrada en su aprobación.`
+      : "";
+    if (!confirm(`¿Aprobar únicamente la nómina de ${detail.employee.name}?${warningText}`)) return;
 
     setApproving(true);
     try {
@@ -995,6 +1046,15 @@ function EmployeeDetailModal({
                   >
                     <RefreshIcon className="h-3.5 w-3.5" /> Modificar este empleado
                   </button>
+                )}
+                {detail.period.status === "REVISION" && detail.approval.status === "REVISION" && supplementWarning && (
+                  <p className="flex w-full items-start gap-2 rounded-lg border border-secondary/40 bg-secondary/10 p-2.5 text-xs text-on-surface">
+                    <AlertIcon className="mt-0.5 h-4 w-4 shrink-0 text-secondary" />
+                    <span>
+                      <strong>{detail.employee.name}</strong> — {describeSupplementWarning(supplementWarning)}.
+                      Puedes aprobar de todos modos; la advertencia quedará registrada en su aprobación.
+                    </span>
+                  </p>
                 )}
                 {detail.period.status === "REVISION" && detail.approval.status === "REVISION" && (
                   <button

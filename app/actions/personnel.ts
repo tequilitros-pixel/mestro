@@ -4,7 +4,14 @@ import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { businessDayStart } from "@/lib/dateOnly";
+import { businessDayStart, parseDateOnly, todayDateOnly } from "@/lib/dateOnly";
+import {
+  carryDailySalaryForward,
+  readDailySalaries,
+  readHireDate,
+  writeDailySalary,
+  writeHireDate,
+} from "@/lib/payroll/baseData";
 import type { UserRole } from "@prisma/client";
 import { normalizeMexicanPhone } from "@/lib/phone";
 
@@ -51,9 +58,31 @@ export async function getPersonnelById(userId: string) {
 
   if (!user) return null;
 
+  // Datos base 2027 (fecha de ingreso y salario diario explícito): se
+  // leen por la vía defensiva de lib/payroll/baseData.ts, NUNCA en el
+  // select principal, para que esta ficha no se rompa si la migración
+  // 20261220090000 aún no se aplicó en la base (lección PR #77/#78).
+  const [hireDate, dailySalaries] = await Promise.all([
+    readHireDate(userId),
+    readDailySalaries(userId),
+  ]);
+
   // El hash del PIN nunca debe llegar al cliente — solo si tiene uno.
   const { pinHash, ...rest } = user;
-  return { ...rest, hasPin: pinHash !== null };
+  return {
+    ...rest,
+    hasPin: pinHash !== null,
+    hireDate,
+    dailySalary: dailySalaries.general,
+    salaryRates: rest.salaryRates.map(
+      (rate: { branchId: string | null; amount: unknown }) => ({
+        ...rate,
+        dailySalary: rate.branchId
+          ? (dailySalaries.byBranch.get(rate.branchId) ?? null)
+          : null,
+      }),
+    ),
+  };
 }
 
 export async function getBranchesForAssignment() {
@@ -225,9 +254,77 @@ export async function updateHourlyRate(userId: string, hourlyRate: number | null
     }
   });
 
+  // El salario diario explícito vive en la fila de tarifa: al abrir la
+  // fila nueva se copia desde la anterior, en el mejor esfuerzo (si la
+  // columna aún no existe en la base, se ignora en silencio).
+  await carryDailySalaryForward(userId, null);
+
   revalidatePath("/administration/personnel");
   revalidatePath(`/administration/personnel/${userId}`);
 
+  return { success: true };
+}
+
+/**
+ * Fecha de ingreso del trabajador (antigüedad). Es de la persona, no
+ * de una sucursal. Se guarda por la vía defensiva: si la columna aún
+ * no existe en la base, la ficha sigue funcionando y se avisa.
+ */
+export async function updateHireDate(userId: string, hireDate: string | null) {
+  const currentUser = await getCurrentUser();
+  if (!currentUser || currentUser.role !== "ADMIN") {
+    return { error: "No tienes permiso" };
+  }
+
+  let parsed: Date | null = null;
+  if (hireDate !== null) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(hireDate)) return { error: "Fecha de ingreso inválida." };
+    if (hireDate > todayDateOnly()) return { error: "La fecha de ingreso no puede ser futura." };
+    try {
+      parsed = parseDateOnly(hireDate);
+    } catch {
+      return { error: "Fecha de ingreso inválida." };
+    }
+  }
+
+  const result = await writeHireDate(userId, parsed);
+  if (!result.ok) {
+    return { error: "La fecha de ingreso estará disponible cuando se aplique la actualización de base de datos pendiente." };
+  }
+
+  revalidatePath("/administration/personnel");
+  revalidatePath(`/administration/personnel/${userId}`);
+  return { success: true };
+}
+
+/**
+ * Salario diario explícito junto a la tarifa vigente (general o por
+ * sucursal). Es un dato de referencia para aguinaldo/vacaciones; no
+ * cambia ningún cálculo de pago. Vacío (null) = se deriva de la
+ * tarifa como siempre (tarifa × 8 en esquema por hora).
+ */
+export async function updateDailySalary(userId: string, branchId: string | null, dailySalary: number | null) {
+  const currentUser = await getCurrentUser();
+  if (!currentUser || currentUser.role !== "ADMIN") {
+    return { error: "No tienes permiso" };
+  }
+
+  if (dailySalary !== null && (!Number.isFinite(dailySalary) || dailySalary < 0 || dailySalary > 99999999.99 || Math.abs(Math.round(dailySalary * 100) - dailySalary * 100) > 0.000001)) {
+    return { error: "Captura un salario diario válido con máximo dos decimales" };
+  }
+
+  const result = await writeDailySalary(userId, branchId, dailySalary);
+  if (!result.ok) {
+    return {
+      error: result.unavailable
+        ? "El salario diario estará disponible cuando se aplique la actualización de base de datos pendiente."
+        : "Primero captura la tarifa por hora vigente; el salario diario se guarda sobre esa tarifa.",
+    };
+  }
+
+  revalidatePath("/administration/personnel");
+  revalidatePath(`/administration/personnel/${userId}`);
+  revalidatePath("/timeclock/payroll");
   return { success: true };
 }
 
@@ -256,6 +353,10 @@ export async function updateBranchHourlyRate(userId: string, branchId: string, h
       });
     }
   });
+
+  // Igual que en la tarifa general: el salario diario explícito de la
+  // fila anterior se copia a la nueva, en el mejor esfuerzo.
+  await carryDailySalaryForward(userId, branchId);
 
   revalidatePath(`/administration/personnel/${userId}`);
   revalidatePath("/timeclock/payroll");
