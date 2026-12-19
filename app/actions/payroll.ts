@@ -18,6 +18,15 @@ import {
 import { resolveBranchHourlyRate, summarizeHourlyRates, type HourlyRateRow } from "@/lib/payroll/branchRates";
 import { formatCivilDate } from "@/lib/dateTime";
 import { calculatePayrollHourlyBreakdown, calculatePayrollSupplement, effectiveSupplementPercent, sumPayrollSupplements, supplementFromSnapshotAdjustments, isPayrollRoundingDeduction, type PayrollSupplementBreakdown } from "@/lib/payroll/contractualSupplement";
+import {
+  EMPTY_WEEK_TOTALS,
+  isPriorWeekInSameYear,
+  summarizeYearToDate,
+  weekTotalsFromDetail,
+  weekTotalsFromSnapshotEntry,
+  type PayrollWeekTotals,
+  type PayrollYearToDate,
+} from "@/lib/payroll/yearToDate";
 import { sendPayrollReviewEmail } from "@/lib/email";
 
 /**
@@ -245,6 +254,8 @@ export type PayrollEmployeeDetail = {
   adjustments: PayrollAdjustmentRow[];
   adjustmentsTotal: number;
   finalPay: number;
+  /** Acumulados del año en curso a la fecha de este recibo (solo presentación). */
+  yearToDate?: PayrollYearToDate;
   period: PayrollPeriodInfo;
   approval: PayrollEmployeeApproval;
   signature?: {
@@ -1175,6 +1186,49 @@ export async function getPayrollWeekTable(
 }
 
 /**
+ * Acumulados del año en curso (year-to-date) para el recibo: suma las
+ * semanas previas del mismo año calendario que ya quedaron aprobadas o
+ * pagadas (desde su snapshot de PayrollEntry) más la semana del propio
+ * recibo. Solo presentación; no altera montos ni la lógica de nómina.
+ */
+async function loadYearToDateTotals(
+  userId: string,
+  mondayStr: string,
+  currentWeek: PayrollWeekTotals,
+): Promise<PayrollYearToDate> {
+  const year = mondayStr.slice(0, 4);
+  const periods: {
+    weekStart: Date;
+    entries: { totalPay: unknown; adjustmentsSnapshot: unknown }[];
+  }[] = await prisma.payrollPeriod.findMany({
+    where: {
+      weekStart: {
+        gte: parseDateOnly(`${year}-01-01`),
+        lt: parseDateOnly(mondayStr),
+      },
+    },
+    select: {
+      weekStart: true,
+      entries: {
+        where: { userId, status: { in: ["APROBADA", "PAGADA"] } },
+        select: { totalPay: true, adjustmentsSnapshot: true },
+      },
+    },
+  });
+  const priorWeeks = periods
+    .filter((period) => isPriorWeekInSameYear(formatDateOnly(period.weekStart), mondayStr))
+    .flatMap((period) =>
+      period.entries.map((entry) =>
+        weekTotalsFromSnapshotEntry({
+          totalPay: Number(entry.totalPay),
+          adjustmentsSnapshot: entry.adjustmentsSnapshot,
+        }),
+      ),
+    );
+  return summarizeYearToDate(priorWeeks, currentWeek, mondayStr);
+}
+
+/**
  * Expediente semanal: pendientes en vivo, aprobados desde su snapshot.
  */
 export async function getEmployeePayrollDetail(
@@ -1229,6 +1283,7 @@ export async function getEmployeePayrollDetail(
               totalPay: Number(approval.totalPay),
             })),
           },
+          yearToDate: await loadYearToDateTotals(userId, mondayStr, weekTotalsFromDetail(live)),
         },
       };
     }
@@ -1265,6 +1320,7 @@ export async function getEmployeePayrollDetail(
           adjustments: [],
           adjustmentsTotal: 0,
           finalPay: 0,
+          yearToDate: await loadYearToDateTotals(userId, mondayStr, EMPTY_WEEK_TOTALS),
           period: periodInfo,
           approval: { status: "BORRADOR", approvedByName: null, approvedAt: null },
         },
@@ -1275,6 +1331,17 @@ export async function getEmployeePayrollDetail(
       entry.daysSnapshot as PayrollDayDetail[],
       justifications,
     ).map((day) => ({ ...day, entries: day.entries ?? [] }));
+
+    const snapshotAdjustments = entry.adjustmentsSnapshot as PayrollAdjustmentRow[];
+    const snapshotYearToDate = await loadYearToDateTotals(
+      userId,
+      mondayStr,
+      weekTotalsFromDetail({
+        finalPay: Number(entry.totalPay),
+        adjustments: snapshotAdjustments,
+        supplement: supplementFromSnapshotAdjustments(snapshotAdjustments),
+      }),
+    );
 
     return {
       success: true,
@@ -1298,6 +1365,7 @@ export async function getEmployeePayrollDetail(
         adjustments: entry.adjustmentsSnapshot as PayrollAdjustmentRow[],
         adjustmentsTotal: Number(entry.adjustmentsTotal),
         finalPay: Number(entry.totalPay),
+        yearToDate: snapshotYearToDate,
         period: periodInfo,
         approval: {
           status: entry.status,
@@ -1322,7 +1390,14 @@ export async function getEmployeePayrollDetail(
   const live = await computeLiveEmployeeDetail(userId, mondayStr);
   if ("error" in live) return live;
 
-  return { success: true, data: { ...live, period: periodInfoFrom(period) } };
+  return {
+    success: true,
+    data: {
+      ...live,
+      period: periodInfoFrom(period),
+      yearToDate: await loadYearToDateTotals(userId, mondayStr, weekTotalsFromDetail(live)),
+    },
+  };
 }
 
 /**
