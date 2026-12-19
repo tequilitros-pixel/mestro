@@ -186,7 +186,12 @@ export const MAIN_MODULES: MainModule[] = [
 
 export const SUBMENUS: Record<Exclude<AppModule, "home">, SubMenuItem[]> = {
   accounting: [
-    { href: "/accounting", label: "Contabilidad", icon: ReceiptIcon, iconVariant: "amber" },
+    { href: "/accounting", label: "Resumen", icon: ReceiptIcon, iconVariant: "amber" },
+    { href: "/accounting/gastos", label: "Gastos", icon: DollarIcon, iconVariant: "green" },
+    { href: "/accounting/nomina", label: "Nómina", icon: UsersIcon, iconVariant: "blue" },
+    { href: "/accounting/ventas", label: "Ventas", icon: ChartBarIcon, iconVariant: "cyan" },
+    { href: "/accounting/inventario", label: "Inventario", icon: PackageIcon, iconVariant: "orange" },
+    { href: "/accounting/categorias", label: "Categorías", icon: TagIcon, iconVariant: "purple" },
   ],
   production: [
     {

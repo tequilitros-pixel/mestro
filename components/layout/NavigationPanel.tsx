@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { ChevronRightIcon, GridIcon, XIcon } from "@/components/ui/icons";
 import AppIcon from "@/components/ui/AppIcon";
 import {
@@ -21,12 +21,9 @@ import {
 
 const STORAGE_KEY = "maestro:module-nav-collapsed";
 
-type AccountingBranch = { id: string; name: string };
-
 type NavigationPanelProps = {
   role: string;
   moduleKeys: string[];
-  accountingBranches: AccountingBranch[];
 };
 
 type VisibleItem = SubMenuItem & { children?: SubMenuItem[] };
@@ -61,10 +58,8 @@ function visibleItemsFor(
 export default function NavigationPanel({
   role,
   moduleKeys,
-  accountingBranches,
 }: NavigationPanelProps) {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const [collapsed, setCollapsed] = useState(
     () => typeof window !== "undefined" && localStorage.getItem(STORAGE_KEY) === "true",
   );
@@ -144,8 +139,6 @@ export default function NavigationPanel({
       toggleSection={toggleSection}
       flyoutModule={flyoutModule}
       setFlyoutModule={setFlyoutModule}
-      accountingBranches={accountingBranches}
-      searchParams={searchParams}
       onNavigate={mode === "mobile" ? closeOverlays : () => setFlyoutModule(null)}
     />
   );
@@ -234,8 +227,6 @@ function PanelContent({
   toggleSection,
   flyoutModule,
   setFlyoutModule,
-  accountingBranches,
-  searchParams,
   onNavigate,
 }: {
   modules: MainModule[];
@@ -250,8 +241,6 @@ function PanelContent({
   toggleSection: (item: VisibleItem) => void;
   flyoutModule: AppModule | null;
   setFlyoutModule: (module: AppModule | null) => void;
-  accountingBranches: AccountingBranch[];
-  searchParams: Readonly<URLSearchParams>;
   onNavigate: () => void;
 }) {
   return (
@@ -273,8 +262,6 @@ function PanelContent({
           onToggleFlyout={() =>
             setFlyoutModule(flyoutModule === module.module ? null : module.module)
           }
-          accountingBranches={accountingBranches}
-          searchParams={searchParams}
           onNavigate={onNavigate}
         />
       ))}
@@ -295,8 +282,6 @@ function ModuleBlock({
   toggleSection,
   flyoutOpen,
   onToggleFlyout,
-  accountingBranches,
-  searchParams,
   onNavigate,
 }: {
   module: MainModule;
@@ -311,8 +296,6 @@ function ModuleBlock({
   toggleSection: (item: VisibleItem) => void;
   flyoutOpen: boolean;
   onToggleFlyout: () => void;
-  accountingBranches: AccountingBranch[];
-  searchParams: Readonly<URLSearchParams>;
   onNavigate: () => void;
 }) {
   const isHome = module.module === "home";
@@ -431,13 +414,6 @@ function ModuleBlock({
       {!isHome && expanded && items.length > 0 && (
         <div className="ml-4 mt-1 space-y-1 border-l border-outline-variant pl-2">
           {sections}
-          {module.module === "accounting" && (
-            <AccountingBranchLinks
-              branches={accountingBranches}
-              searchParams={searchParams}
-              onNavigate={onNavigate}
-            />
-          )}
         </div>
       )}
     </div>
@@ -571,64 +547,5 @@ function SectionItem({
         </div>
       )}
     </div>
-  );
-}
-
-function AccountingBranchLinks({
-  branches,
-  searchParams,
-  onNavigate,
-}: {
-  branches: AccountingBranch[];
-  searchParams: Readonly<URLSearchParams>;
-  onNavigate?: () => void;
-}) {
-  const selectedBranch = searchParams.get("branch") ?? "";
-
-  const branchHref = (branchId: string) => {
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete("page");
-    if (branchId) params.set("branch", branchId);
-    else params.delete("branch");
-    const query = params.toString();
-    return query ? `/accounting?${query}` : "/accounting";
-  };
-
-  return (
-    <nav aria-label="Contabilidad por sucursal" className="border-l border-outline-variant pl-2">
-      <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-on-surface-variant">
-        Sucursales
-      </p>
-      <Link
-        href={branchHref("")}
-        onClick={onNavigate}
-        aria-current={!selectedBranch ? "page" : undefined}
-        className={`flex min-h-9 items-center rounded-md px-2 text-[13px] font-medium transition-colors duration-150 ${
-          !selectedBranch
-            ? "bg-surface-container-high text-on-surface"
-            : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
-        }`}
-      >
-        Todas
-      </Link>
-      {branches.map((branch) => {
-        const active = branch.id === selectedBranch;
-        return (
-          <Link
-            key={branch.id}
-            href={branchHref(branch.id)}
-            onClick={onNavigate}
-            aria-current={active ? "page" : undefined}
-            className={`flex min-h-9 items-center rounded-md px-2 text-[13px] font-medium transition-colors duration-150 ${
-              active
-                ? "bg-surface-container-high text-on-surface"
-                : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
-            }`}
-          >
-            <span className="truncate">{branch.name}</span>
-          </Link>
-        );
-      })}
-    </nav>
   );
 }

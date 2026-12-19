@@ -3,8 +3,6 @@ import AppHeader from "@/components/layout/AppHeader";
 import NavigationPanel from "@/components/layout/NavigationPanel";
 import { OfflineProvider } from "@/components/offline/OfflineProvider";
 import SyncStatus from "@/components/offline/SyncStatus";
-import { getAccessibleBranchIds } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 
 type AppShellUser = {
   name: string;
@@ -17,21 +15,7 @@ type AppShellProps = {
   children: ReactNode;
 };
 
-export default async function AppShell({
-  user,
-  moduleKeys,
-  children,
-}: AppShellProps) {
-  const accessibleBranchIds = await getAccessibleBranchIds();
-  const accountingBranches = await prisma.branch.findMany({
-    where: {
-      active: true,
-      ...(accessibleBranchIds === null ? {} : { id: { in: accessibleBranchIds } }),
-    },
-    select: { id: true, name: true },
-    orderBy: { name: "asc" },
-  });
-
+export default function AppShell({ user, moduleKeys, children }: AppShellProps) {
   return (
     <OfflineProvider>
       <div className="flex min-h-screen flex-col bg-background text-on-surface">
@@ -40,11 +24,7 @@ export default async function AppShell({
           <SyncStatus />
         </header>
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          <NavigationPanel
-            role={user.role}
-            moduleKeys={moduleKeys}
-            accountingBranches={accountingBranches}
-          />
+          <NavigationPanel role={user.role} moduleKeys={moduleKeys} />
           <div className="app-content min-w-0 flex-1">{children}</div>
         </div>
       </div>

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Card, CardLabel, CardValue } from "@/components/ui/Card";
 import { formatPaymentMoney } from "@/lib/accounting";
 import type { MultiBranchFinancialOverview, BranchFinancialMetrics } from "@/lib/accounting/financialEngine";
+import { accountingSectionPathForView } from "@/lib/accounting/legacyRoutes";
 import {
   AlertIcon,
   CheckIcon,
@@ -66,15 +67,16 @@ export function ExecutiveMultiBranchDashboard({
   const branchesWithRent = branches.filter((b) => b.hasRent);
   const branchesMissingRent = branches.filter((b) => !b.hasRent);
 
-  // Parámetros para enlaces preservando filtros
+  // Parámetros para enlaces preservando filtros; cada vista vive ahora en
+  // su ruta de sección (C1) en vez del parámetro `view` histórico.
   const branchHref = (branchId: string, view = "summary") => {
     const params = new URLSearchParams({
       branch: branchId,
       ...(period ? { period } : {}),
       ...(date ? { date } : {}),
-      ...(view !== "summary" ? { view } : {}),
     });
-    return `/accounting?${params.toString()}`;
+    const path = accountingSectionPathForView(view) ?? "/accounting";
+    return `${path}?${params.toString()}`;
   };
 
   return (

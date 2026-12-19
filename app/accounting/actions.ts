@@ -89,6 +89,7 @@ export async function createPaymentAction(data: FormData): Promise<PaymentAction
   }
 
   revalidatePath("/accounting");
+  revalidatePath("/accounting/gastos");
   return { success: true, message: "Pago registrado correctamente." };
 }
 
@@ -105,5 +106,6 @@ export async function voidPaymentAction(data: FormData): Promise<PaymentActionRe
   });
   if (updated.count !== 1) return { success: false, error: "El pago ya estaba anulado o no existe." };
   revalidatePath("/accounting");
+  revalidatePath("/accounting/gastos");
   return { success: true, message: "Pago anulado; permanece visible en el historial." };
 }
