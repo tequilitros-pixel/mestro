@@ -1,5 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
+import type { Prisma } from "@prisma/client";
 import { rawPrisma as prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
 import { hashSessionToken } from "@/lib/session";
@@ -13,7 +14,19 @@ import {
 
 
 
-export async function getCurrentSession() {
+// PUENTE 2026-12-19 — quitar cuando la migración 20261220090000 esté
+// aplicada en producción: `User.hireDate` existe en el esquema pero su
+// columna aún no existe en la base de producción, y un
+// `include: { user: true }` selecciona TODAS las columnas de User, así que
+// Prisma truena con P2022 y tumba TODA ruta autenticada. La consulta omite
+// solo esa columna; el resultado se expone con la forma completa de
+// siempre porque ningún consumidor lee `hireDate` de la sesión (la fecha
+// de ingreso vive en Personal/Nómina, con consultas propias).
+type SessionWithUser = Prisma.UserSessionGetPayload<{
+  include: { user: true };
+}>;
+
+export async function getCurrentSession(): Promise<SessionWithUser | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get("maestro_session")?.value;
 
@@ -21,11 +34,11 @@ export async function getCurrentSession() {
 
   const session = await prisma.userSession.findUnique({
     where: { tokenHash: hashSessionToken(token) },
-    include: { user: true },
+    include: { user: { omit: { hireDate: true } } },
   });
 
   if (!session || session.expiresAt <= new Date() || !session.user.active) return null;
-  return session;
+  return session as SessionWithUser;
 }
 export async function getCurrentUser() {
   return (await getCurrentSession())?.user ?? null;
