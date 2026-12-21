@@ -12,6 +12,7 @@ import {
   MAX_CONFIRMED_EVENTS_PER_DAY,
   VIATICOS_OPTIONS,
 } from "@/lib/tequilitros/quote-types";
+import { computeQuoteAmounts } from "@/lib/tequilitros/quote-document";
 
 const EVENT_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -125,34 +126,24 @@ export async function createQuoteAction(input: QuoteCreationInput) {
       DRINKS_CATALOG.includes(drink as (typeof DRINKS_CATALOG)[number]),
     );
 
-    // Calcular importes de la cotización
-    let pricePerGuest = 90;
-    let extraHours = 0;
-    let extraHoursCost = 0;
-    let totalAmount = 0;
-    let depositRequired = 0;
-    let balanceRemaining = 0;
-
-    if (input.modality === "libre") {
-      pricePerGuest = 90;
-      extraHours = Math.max(0, input.durationHours - 4);
-      extraHoursCost = extraHours * (input.guestCount * 20);
-      totalAmount = input.guestCount * pricePerGuest + extraHoursCost + viaticos.cost;
-      depositRequired = Math.round(totalAmount * 0.5);
-      balanceRemaining = totalAmount - depositRequired;
-    } else if (input.modality === "consumo") {
-      // Barra a Consumo: Solo se cobran las horas pactadas ($250/hr) + viáticos para congelar la fecha.
-      // El producto consumido se cobra al finalizar el evento según la lista oficial.
-      const atencion = input.durationHours * 250;
-      totalAmount = atencion + viaticos.cost;
-      depositRequired = totalAmount; // Se liquida el servicio pactado para congelar la fecha
-      balanceRemaining = 0;
-      pricePerGuest = 0;
-    } else {
-      totalAmount = input.guestCount * 90 + viaticos.cost;
-      depositRequired = Math.round(totalAmount * 0.5);
-      balanceRemaining = totalAmount - depositRequired;
-    }
+    // Calcular importes de la cotización con el cálculo único compartido.
+    // En Barra Libre aplica el mínimo de 40 personas (D-11): si se capturan
+    // menos, se cobran 40 y ese es el aforo que se guarda y se imprime.
+    // En Barra a Consumo solo se cobran las horas pactadas ($250/hr) +
+    // viáticos para congelar la fecha; el producto se liquida en el evento.
+    const amounts = computeQuoteAmounts({
+      modality: input.modality,
+      guestCount: input.guestCount,
+      durationHours: input.durationHours,
+      viaticosCost: viaticos.cost,
+    });
+    const pricePerGuest = amounts.pricePerGuest;
+    const extraHours = amounts.extraHours;
+    const extraHoursCost = amounts.extraHoursCost;
+    const totalAmount = amounts.totalAmount;
+    const depositRequired = amounts.depositRequired;
+    const balanceRemaining = amounts.balanceRemaining;
+    const billedGuestCount = amounts.billedGuests;
 
     const { start, end } = getUtcDayBounds(eventDate);
     const result = await prisma.$transaction(
@@ -212,7 +203,7 @@ export async function createQuoteAction(input: QuoteCreationInput) {
           clientEmail: input.clientEmail?.trim() || null,
           location: input.location.trim() || viaticos.label,
           eventDate: eventDate.toISOString(),
-          guestCount: input.guestCount,
+          guestCount: billedGuestCount,
           saleAmount: totalAmount,
           status: "DRAFT",
           createdAt: new Date().toISOString(),
@@ -229,7 +220,7 @@ export async function createQuoteAction(input: QuoteCreationInput) {
           },
         });
 
-        return { code, metadata };
+        return { code, metadata, guestCount: billedGuestCount };
       },
       { isolationLevel: "Serializable" },
     );
@@ -242,6 +233,7 @@ export async function createQuoteAction(input: QuoteCreationInput) {
       success: true,
       id: result.code,
       code: result.code,
+      guestCount: result.guestCount,
       metadata: result.metadata,
     };
   } catch (err: unknown) {

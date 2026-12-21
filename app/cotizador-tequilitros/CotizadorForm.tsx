@@ -8,6 +8,7 @@ import {
   CONSUMO_PRICES_CATALOG,
   type TequilitrosQuoteMetadata,
 } from "@/lib/tequilitros/quote-types";
+import { computeQuoteAmounts } from "@/lib/tequilitros/quote-document";
 import { createQuoteAction } from "./actions";
 import QuoteDocumentModal from "./QuoteDocumentModal";
 import {
@@ -67,6 +68,7 @@ export default function CotizadorForm({
     location: string;
     eventDate: string;
     guestCount: number;
+    requestedGuestCount?: number;
     saleAmount: number;
     metadata: TequilitrosQuoteMetadata;
   } | null>(null);
@@ -77,27 +79,27 @@ export default function CotizadorForm({
     [viaticosId]
   );
 
-  // Cálculos matemáticos
+  // Cálculos matemáticos con el cálculo único compartido con el servidor
+  // y el PDF. En Barra Libre aplica el mínimo de 40 personas (D-11): si se
+  // capturan menos, se cobran 40. En Barra a Consumo se congelan el 100%
+  // de horas + viáticos para apartar (ej. $1,500 MXN).
   const isConsumo = modality === "consumo";
-  const extraHours = Math.max(0, durationHours - 4);
-  const pricePerGuest = isConsumo ? 0 : 90;
-  const extraHoursCost = !isConsumo ? extraHours * (guestCount * 20) : 0;
+  const amounts = computeQuoteAmounts({
+    modality,
+    guestCount,
+    durationHours,
+    viaticosCost: selectedViatico.cost,
+  });
+  const billedGuests = amounts.billedGuests;
+  const minimumApplied = amounts.minimumApplied;
+  const extraHours = amounts.extraHours;
+  const extraHoursCost = amounts.extraHoursCost;
   const atencionCost = durationHours * 250;
 
-  const baseServiceCost = !isConsumo
-    ? guestCount * pricePerGuest
-    : atencionCost;
-
-  const totalAmount = !isConsumo
-    ? baseServiceCost + extraHoursCost + selectedViatico.cost
-    : atencionCost + selectedViatico.cost;
-
-  // En barra a consumo: se congelan horas + viáticos para apartar (ej. $1,500 MXN)
-  const depositRequired = !isConsumo
-    ? Math.round(totalAmount * 0.5)
-    : totalAmount;
-
-  const balanceRemaining = !isConsumo ? totalAmount - depositRequired : 0;
+  const baseServiceCost = !isConsumo ? amounts.baseAmount : atencionCost;
+  const totalAmount = amounts.totalAmount;
+  const depositRequired = amounts.depositRequired;
+  const balanceRemaining = amounts.balanceRemaining;
 
   // Chequeo de disponibilidad en la fecha seleccionada
   const dateAvailability = useMemo(() => {
@@ -183,7 +185,8 @@ export default function CotizadorForm({
         clientEmail,
         location: location || selectedViatico.label,
         eventDate: new Date(`${dateStr}T12:00:00Z`).toISOString(),
-        guestCount,
+        guestCount: result.guestCount ?? billedGuests,
+        requestedGuestCount: guestCount,
         saleAmount: totalAmount,
         metadata: result.metadata,
       });
@@ -466,6 +469,12 @@ export default function CotizadorForm({
               </span>
             </div>
 
+            {minimumApplied && (
+              <p className="text-[11px] font-semibold text-amber-400">
+                Se aplica el mínimo de 40 personas de Barra Libre: la cotización cobra {billedGuests} personas.
+              </p>
+            )}
+
             {/* NOTA CLAVE DE NEGOCIO */}
             <div className="rounded-lg bg-surface-container p-2.5 text-[11px] leading-relaxed text-on-surface-variant border border-outline-variant">
               {isConsumo ? (
@@ -550,7 +559,7 @@ export default function CotizadorForm({
               Presupuesto en Tiempo Real
             </span>
             <span className="text-xs text-on-surface-variant">
-              {guestCount} pers · {durationHours} hrs
+              {billedGuests} pers · {durationHours} hrs
             </span>
           </div>
 
