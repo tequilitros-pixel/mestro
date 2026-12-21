@@ -59,6 +59,9 @@ export default function PricingCalculator() {
   // Estimado referencial de consumo (~$78 por persona según desglose oficial de 150 pers = $11,786)
   const consumoEstimado = Math.round(guests * 78.5);
   const barraConsumoTotalEstimado = atencionBarra + consumoEstimado + selectedViatico.cost;
+  // En Barra a Consumo la fecha se aparta cubriendo el 100% de las horas de
+  // atención + viáticos (no un 50%): es el monto que congela la fecha.
+  const consumoApartado = atencionBarra + selectedViatico.cost;
 
   // Generador de mensaje para WhatsApp
   const whatsappUrl = useMemo(() => {
@@ -76,6 +79,8 @@ export default function PricingCalculator() {
 - Invitados estimados: ${guests} personas
 - Horas de atención: ${hours} horas ($${atencionBarra.toLocaleString("es-MX")})
 - Ubicación: ${selectedViatico.label}
+- Monto para apartar la fecha (100% horas + viáticos): $${consumoApartado.toLocaleString("es-MX")} MXN
+- El producto consumido se liquida al concluir el evento
 ¿Me podrían orientar sobre las fechas y la carta disponible?`;
 
     return `https://wa.me/${WHATSAPP_PHONE}?text=${encodeURIComponent(text)}`;
@@ -87,6 +92,7 @@ export default function PricingCalculator() {
     barraLibreTotal,
     anticipo50,
     atencionBarra,
+    consumoApartado,
   ]);
 
   return (
@@ -271,20 +277,40 @@ export default function PricingCalculator() {
             </p>
           </div>
 
-          {/* Desglose de Pago (50% Anticipo / 50% Saldo) */}
+          {/* Desglose de Pago según modalidad: Barra Libre aparta con 50%;
+              Barra a Consumo congela la fecha con 100% de horas + viáticos */}
           <div className="flex flex-wrap items-center gap-3">
-            <div className="rounded-xl border border-[#242E37] bg-[#141B22] p-3 text-left">
-              <p className="font-mono text-[10px] uppercase text-[#9AA5AC]">Anticipo 50% (Apartar)</p>
-              <p className="font-mono text-base font-extrabold text-[#30D158]">
-                ${anticipo50.toLocaleString("es-MX")} MXN
-              </p>
-            </div>
-            <div className="rounded-xl border border-[#242E37] bg-[#141B22] p-3 text-left">
-              <p className="font-mono text-[10px] uppercase text-[#9AA5AC]">Saldo antes de iniciar</p>
-              <p className="font-mono text-base font-extrabold text-[#F5F2EB]">
-                ${saldoFinal.toLocaleString("es-MX")} MXN
-              </p>
-            </div>
+            {modality === "libre" ? (
+              <>
+                <div className="rounded-xl border border-[#242E37] bg-[#141B22] p-3 text-left">
+                  <p className="font-mono text-[10px] uppercase text-[#9AA5AC]">Anticipo 50% (Apartar)</p>
+                  <p className="font-mono text-base font-extrabold text-[#30D158]">
+                    ${anticipo50.toLocaleString("es-MX")} MXN
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[#242E37] bg-[#141B22] p-3 text-left">
+                  <p className="font-mono text-[10px] uppercase text-[#9AA5AC]">Saldo antes de iniciar</p>
+                  <p className="font-mono text-base font-extrabold text-[#F5F2EB]">
+                    ${saldoFinal.toLocaleString("es-MX")} MXN
+                  </p>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="rounded-xl border border-[#242E37] bg-[#141B22] p-3 text-left">
+                  <p className="font-mono text-[10px] uppercase text-[#9AA5AC]">Para apartar (100% horas + viáticos)</p>
+                  <p className="font-mono text-base font-extrabold text-[#30D158]">
+                    ${consumoApartado.toLocaleString("es-MX")} MXN
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[#242E37] bg-[#141B22] p-3 text-left">
+                  <p className="font-mono text-[10px] uppercase text-[#9AA5AC]">Producto consumido</p>
+                  <p className="font-mono text-base font-extrabold text-[#F5F2EB]">
+                    Se liquida en el evento
+                  </p>
+                </div>
+              </>
+            )}
 
             <a
               href={whatsappUrl}

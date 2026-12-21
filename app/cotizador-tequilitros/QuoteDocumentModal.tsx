@@ -23,6 +23,8 @@ interface QuoteDocumentModalProps {
     location: string;
     eventDate: string; // ISO
     guestCount: number;
+    requestedGuestCount?: number;
+    startTime?: string | null;
     saleAmount: number;
     metadata: TequilitrosQuoteMetadata;
   };

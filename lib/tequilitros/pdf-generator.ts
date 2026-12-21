@@ -1,10 +1,27 @@
-import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
+import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage, type RGB } from "pdf-lib";
 import {
   OFFICIAL_WHATSAPP_DISPLAY,
   OFFICIAL_CONTRACT_CLAUSES,
   CONSUMO_PRICES_CATALOG,
   type TequilitrosQuoteMetadata,
 } from "./quote-types";
+import {
+  BANK_PAYMENT_INFO,
+  BARRA_LIBRE_MENU,
+  IVA_NOTE,
+  QUOTE_VALIDITY_DAYS,
+  amountInWords,
+  buildBreakdownText,
+  buildQuoteTerms,
+  buildSchedule,
+  cleanZoneLabel,
+  formatBusinessDate,
+  formatLongDate,
+  formatMoney,
+  isMinimumApplied,
+  quoteValidityDate,
+  type QuoteDocumentFacts,
+} from "./quote-document";
 
 export interface QuotePdfData {
   code: string;
@@ -17,572 +34,856 @@ export interface QuotePdfData {
   saleAmount: number;
   documentType: "QUOTE" | "CONTRACT";
   metadata: TequilitrosQuoteMetadata;
+  /** Hora de inicio del servicio en formato "HH:MM" (24 h), si se capturó. */
+  startTime?: string | null;
+  /** Personas capturadas antes de aplicar el mínimo de 40 (solo informativo). */
+  requestedGuestCount?: number;
 }
+
+// ---------------------------------------------------------------------------
+// Utilidades de dibujo (pdf-lib + fuentes estándar = alfabeto WinAnsi)
+// ---------------------------------------------------------------------------
+
+const WINANSI_EXTRA = new Set([
+  0x2013, 0x2014, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2026, 0x20ac, 0x2122,
+]);
+
+/** Evita que un emoji o símbolo en el nombre/lugar tumbe la generación (B-5). */
+function sanitizePdfText(text: string): string {
+  return Array.from(text)
+    .filter((ch) => {
+      const cp = ch.codePointAt(0) ?? 0;
+      return (cp >= 0x20 && cp <= 0x7e) || (cp >= 0xa0 && cp <= 0xff) || WINANSI_EXTRA.has(cp);
+    })
+    .join("");
+}
+
+const PAGE_WIDTH = 612;
+const PAGE_HEIGHT = 792;
+const MARGIN = 40;
+const CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2;
+const TOP_Y = PAGE_HEIGHT - 44;
+const BOTTOM_Y = 58;
+
+const COLORS = {
+  brandOrange: rgb(0.88, 0.53, 0.21),
+  dark: rgb(0.15, 0.18, 0.22),
+  medium: rgb(0.4, 0.45, 0.5),
+  lightBg: rgb(0.96, 0.96, 0.97),
+  lightBorder: rgb(0.85, 0.87, 0.9),
+  green: rgb(0.08, 0.6, 0.35),
+  greenBg: rgb(0.93, 0.98, 0.95),
+  bannerBg: rgb(0.98, 0.93, 0.87),
+  contractPurple: rgb(0.5, 0.2, 0.7),
+};
+
+interface Flow {
+  doc: PDFDocument;
+  page: PDFPage;
+  y: number;
+  regular: PDFFont;
+  bold: PDFFont;
+}
+
+function addPage(flow: Flow): void {
+  flow.page = flow.doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+  flow.y = TOP_Y;
+}
+
+function ensureSpace(flow: Flow, height: number): void {
+  if (flow.y - height < BOTTOM_Y) addPage(flow);
+}
+
+function textWidth(flow: Flow, text: string, font: PDFFont, size: number): number {
+  return font.widthOfTextAtSize(sanitizePdfText(text), size);
+}
+
+function drawText(
+  flow: Flow,
+  text: string,
+  opts: { x?: number; size: number; font?: PDFFont; color?: RGB; align?: "left" | "right" | "center" },
+): void {
+  const font = opts.font ?? flow.regular;
+  const clean = sanitizePdfText(text);
+  let x = opts.x ?? MARGIN;
+  if (opts.align === "right") x = PAGE_WIDTH - MARGIN - font.widthOfTextAtSize(clean, opts.size);
+  if (opts.align === "center") x = MARGIN + (CONTENT_WIDTH - font.widthOfTextAtSize(clean, opts.size)) / 2;
+  flow.page.drawText(clean, { x, y: flow.y, size: opts.size, font, color: opts.color ?? COLORS.dark });
+}
+
+/** Dibuja una línea de texto y baja el cursor. */
+function line(
+  flow: Flow,
+  text: string,
+  opts: { size: number; font?: PDFFont; color?: RGB; x?: number; align?: "left" | "right" | "center"; lineHeight?: number },
+): void {
+  ensureSpace(flow, opts.lineHeight ?? opts.size * 1.35);
+  drawText(flow, text, opts);
+  flow.y -= opts.lineHeight ?? opts.size * 1.35;
+}
+
+function wrapLines(flow: Flow, text: string, font: PDFFont, size: number, maxWidth: number): string[] {
+  const words = sanitizePdfText(text).split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = "";
+  for (const word of words) {
+    const test = current ? `${current} ${word}` : word;
+    if (font.widthOfTextAtSize(test, size) > maxWidth && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = test;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+/** Párrafo con ajuste de línea; devuelve nada, avanza el cursor. */
+function paragraph(
+  flow: Flow,
+  text: string,
+  opts: { size?: number; font?: PDFFont; color?: RGB; lineHeight?: number; x?: number; maxWidth?: number } = {},
+): void {
+  const size = opts.size ?? 9.5;
+  const font = opts.font ?? flow.regular;
+  const lineHeight = opts.lineHeight ?? size * 1.45;
+  const maxWidth = opts.maxWidth ?? CONTENT_WIDTH - ((opts.x ?? MARGIN) - MARGIN);
+  for (const wrapped of wrapLines(flow, text, font, size, maxWidth)) {
+    ensureSpace(flow, lineHeight);
+    flow.page.drawText(wrapped, {
+      x: opts.x ?? MARGIN,
+      y: flow.y,
+      size,
+      font,
+      color: opts.color ?? COLORS.dark,
+    });
+    flow.y -= lineHeight;
+  }
+}
+
+function gap(flow: Flow, height: number): void {
+  flow.y -= height;
+}
+
+function sectionHeading(flow: Flow, text: string): void {
+  ensureSpace(flow, 26);
+  gap(flow, 4);
+  line(flow, text.toUpperCase(), { size: 10.5, font: flow.bold, color: COLORS.brandOrange, lineHeight: 14 });
+  gap(flow, 2);
+}
+
+function drawRule(flow: Flow, color: RGB = COLORS.lightBorder, thickness = 1): void {
+  flow.page.drawLine({
+    start: { x: MARGIN, y: flow.y },
+    end: { x: PAGE_WIDTH - MARGIN, y: flow.y },
+    thickness,
+    color,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Generador principal
+// ---------------------------------------------------------------------------
 
 export async function generateTequilitrosPdfBlob(data: QuotePdfData): Promise<Blob> {
   const doc = await PDFDocument.create();
-  const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
-  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const flow: Flow = {
+    doc,
+    page: doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]),
+    y: TOP_Y,
+    regular: await doc.embedFont(StandardFonts.Helvetica),
+    bold: await doc.embedFont(StandardFonts.HelveticaBold),
+  };
 
   const { metadata } = data;
   const isContract = data.documentType === "CONTRACT" || metadata.isContractConfirmed;
   const isConsumo = metadata.modality === "consumo";
 
-  const brandOrange = rgb(0.88, 0.53, 0.21);
-  const darkGray = rgb(0.15, 0.18, 0.22);
-  const mediumGray = rgb(0.4, 0.45, 0.5);
-  const lightBg = rgb(0.96, 0.96, 0.97);
-  const greenColor = rgb(0.08, 0.6, 0.35);
+  const eventDate = new Date(data.eventDate);
+  const issueDate = new Date();
+  const formattedEventDate = formatLongDate(eventDate);
+  const formattedIssueDate = formatBusinessDate(issueDate);
+  const validityDate = quoteValidityDate(issueDate);
+  const formattedValidityDate = formatBusinessDate(validityDate);
 
-  const formattedEventDate = new Date(data.eventDate).toLocaleDateString("es-MX", {
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    timeZone: "UTC",
-  });
+  const schedule = buildSchedule(data.eventDate, data.startTime, metadata.durationHours);
+  const zoneClean = cleanZoneLabel(metadata.viaticosZone);
+  const requestedGuests = data.requestedGuestCount ?? data.guestCount;
+  const minimumApplied = isMinimumApplied(metadata.modality, requestedGuests);
 
-  const formattedIssueDate = new Date().toLocaleDateString("es-MX", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
-
+  const baseAmount = isConsumo
+    ? metadata.durationHours * 250
+    : data.guestCount * metadata.pricePerGuest;
+  const totalAmount = data.saleAmount;
   const depositRequired = isConsumo
-    ? data.saleAmount
-    : metadata.depositRequired || Math.round(data.saleAmount * 0.5);
-  const balanceRemaining = isConsumo ? 0 : data.saleAmount - (metadata.depositPaid ?? depositRequired);
+    ? totalAmount
+    : metadata.depositRequired || Math.round(totalAmount * 0.5);
+  const depositPaid = metadata.depositPaid;
+  const balanceRemaining = isConsumo ? 0 : totalAmount - (depositPaid ?? depositRequired);
 
-  // PÁGINA 1: Carátula, Ficha del Evento, Desglose Económico y Totales
-  const page1 = doc.addPage([612, 792]); // Tamaño Carta US
-  const { width } = page1.getSize();
-  let y = 745;
+  const facts: QuoteDocumentFacts = {
+    modality: metadata.modality,
+    billedGuests: data.guestCount,
+    minimumApplied,
+    durationHours: metadata.durationHours,
+    baseAmount,
+    extraHours: metadata.extraHours,
+    extraHoursCost: metadata.extraHoursCost,
+    viaticosCost: metadata.viaticosCost,
+    viaticosZone: zoneClean,
+    totalAmount,
+    depositRequired,
+    balanceRemaining: isConsumo ? 0 : totalAmount - depositRequired,
+    eventDateLong: formattedEventDate,
+    schedule,
+    scheduleEndDateLong: schedule ? formatLongDate(new Date(schedule.endDateISO)) : null,
+  };
 
-  // Header
-  page1.drawText("TEQUILITROS®", {
-    x: 40,
-    y,
-    size: 22,
-    font: fontBold,
-    color: brandOrange,
+  // ------------------------------------------------------------- Encabezado
+  drawText(flow, "TEQUILITROS", { size: 23, font: flow.bold, color: COLORS.brandOrange });
+  const docTitle = isContract ? "CONTRATO Y RECIBO OFICIAL" : "COTIZACIÓN DE SERVICIO";
+  drawText(flow, docTitle, {
+    size: 11.5,
+    font: flow.bold,
+    color: isContract ? COLORS.contractPurple : COLORS.brandOrange,
+    align: "right",
   });
-
-  page1.drawText("BARRAS MÓVILES & EVENTOS", {
-    x: 200,
-    y: y + 2,
-    size: 9,
-    font: fontBold,
-    color: darkGray,
-  });
-
-  y -= 16;
-  page1.drawText("Destiladora del Norte · Coctelería Premium de Tequila", {
-    x: 40,
-    y,
-    size: 9,
-    font: fontRegular,
-    color: mediumGray,
-  });
-
-  page1.drawText(`WhatsApp Oficial: ${OFFICIAL_WHATSAPP_DISPLAY}`, {
-    x: 40,
-    y: y - 12,
-    size: 9,
-    font: fontRegular,
-    color: mediumGray,
-  });
-
-  // Cuadro superior derecho: Folio y Estatus
-  const docTitle = isContract ? "CONTRATO Y RECIBO OFICIAL" : "PRESUPUESTO FORMAL";
-  page1.drawText(docTitle, {
-    x: width - 230,
-    y: 747,
-    size: 10,
-    font: fontBold,
-    color: isContract ? rgb(0.5, 0.2, 0.7) : brandOrange,
-  });
-
-  const folioText = `FOLIO: ${isContract ? metadata.contractFolio || data.code : data.code}`;
-  page1.drawText(folioText, {
-    x: width - 230,
-    y: 733,
-    size: 11,
-    font: fontBold,
-    color: darkGray,
-  });
-
-  page1.drawText(`Fecha: ${formattedIssueDate}`, {
-    x: width - 230,
-    y: 719,
+  flow.y -= 15;
+  drawText(flow, "BARRAS MÓVILES & EVENTOS", { size: 9, font: flow.bold, color: COLORS.dark });
+  const folioText = `Folio: ${isContract ? metadata.contractFolio || data.code : data.code}`;
+  drawText(flow, folioText, { size: 10.5, font: flow.bold, color: COLORS.dark, align: "right" });
+  flow.y -= 12;
+  drawText(flow, `Destiladora del Norte · WhatsApp Oficial: ${OFFICIAL_WHATSAPP_DISPLAY}`, {
     size: 8.5,
-    font: fontRegular,
-    color: mediumGray,
+    color: COLORS.medium,
   });
-
-  page1.drawText(`Atendido por: ${metadata.creatorName} (${metadata.branchName || "Sucursal"})`, {
-    x: width - 230,
-    y: 706,
+  drawText(flow, `Fecha de emisión: ${formattedIssueDate}`, {
     size: 8.5,
-    font: fontRegular,
-    color: mediumGray,
+    color: COLORS.medium,
+    align: "right",
   });
-
-  // Línea divisoria
-  y = 690;
-  page1.drawLine({
-    start: { x: 40, y },
-    end: { x: width - 40, y },
-    thickness: 1,
-    color: rgb(0.85, 0.87, 0.9),
-  });
-
-  // Cuadro Ficha Técnica (Cliente y Evento)
-  y -= 15;
-  const cardHeight = 85;
-  page1.drawRectangle({
-    x: 40,
-    y: y - cardHeight,
-    width: width - 80,
-    height: cardHeight,
-    color: lightBg,
-    borderColor: rgb(0.85, 0.87, 0.9),
-    borderWidth: 1,
-  });
-
-  // Columna Izquierda: Cliente
-  page1.drawText("DATOS DEL CLIENTE", {
-    x: 55,
-    y: y - 18,
-    size: 8,
-    font: fontBold,
-    color: mediumGray,
-  });
-  page1.drawText(data.clientName, {
-    x: 55,
-    y: y - 34,
-    size: 12,
-    font: fontBold,
-    color: darkGray,
-  });
-  page1.drawText(`Teléfono: ${data.clientPhone || "No especificado"}`, {
-    x: 55,
-    y: y - 50,
-    size: 9,
-    font: fontRegular,
-    color: darkGray,
-  });
-  page1.drawText(`Correo: ${metadata.clientEmail || "No especificado"}`, {
-    x: 55,
-    y: y - 64,
-    size: 9,
-    font: fontRegular,
-    color: darkGray,
-  });
-
-  // Columna Derecha: Evento
-  const col2X = 320;
-  page1.drawText("DETALLES DEL EVENTO", {
-    x: col2X,
-    y: y - 18,
-    size: 8,
-    font: fontBold,
-    color: mediumGray,
-  });
-  page1.drawText(`Fecha: ${formattedEventDate}`, {
-    x: col2X,
-    y: y - 34,
-    size: 9.5,
-    font: fontBold,
-    color: darkGray,
-  });
-  page1.drawText(`Lugar: ${data.location} (${metadata.viaticosZone})`, {
-    x: col2X,
-    y: y - 50,
-    size: 9,
-    font: fontRegular,
-    color: darkGray,
-  });
-  page1.drawText(
-    `Aforo: ${data.guestCount} personas · ${metadata.durationHours} hrs de atención (${isConsumo ? "Barra a Consumo" : "Barra Libre"})`,
-    {
-      x: col2X,
-      y: y - 64,
-      size: 9,
-      font: fontRegular,
-      color: darkGray,
-    }
-  );
-
-  y -= cardHeight + 25;
-
-  // TABLA DE CONCEPTOS ECONÓMICOS
-  page1.drawText("DESGLOSE DEL SERVICIO", {
-    x: 40,
-    y,
-    size: 9,
-    font: fontBold,
-    color: brandOrange,
-  });
-
-  y -= 12;
-  page1.drawRectangle({
-    x: 40,
-    y: y - 16,
-    width: width - 80,
-    height: 18,
-    color: rgb(0.9, 0.92, 0.95),
-  });
-
-  page1.drawText("Concepto", { x: 50, y: y - 12, size: 8.5, font: fontBold, color: darkGray });
-  page1.drawText("Cantidad", { x: 340, y: y - 12, size: 8.5, font: fontBold, color: darkGray });
-  page1.drawText("Unitario", { x: 420, y: y - 12, size: 8.5, font: fontBold, color: darkGray });
-  page1.drawText("Subtotal", { x: 500, y: y - 12, size: 8.5, font: fontBold, color: darkGray });
-
-  y -= 20;
-
-  if (isConsumo) {
-    // Fila 1: Atención de Barra
-    page1.drawText(`Atención y Operación de Barra Móvil (${metadata.durationHours} hrs)`, {
-      x: 50,
-      y: y - 12,
-      size: 8.5,
-      font: fontBold,
-      color: darkGray,
-    });
-    page1.drawText("Incluye bartenders profesionales, mobiliario y servicio continuo", {
-      x: 50,
-      y: y - 23,
-      size: 7.5,
-      font: fontRegular,
-      color: mediumGray,
-    });
-    page1.drawText(`${metadata.durationHours} hrs`, { x: 340, y: y - 12, size: 8.5, font: fontRegular, color: darkGray });
-    page1.drawText("$250 MXN", { x: 420, y: y - 12, size: 8.5, font: fontRegular, color: darkGray });
-    page1.drawText(`$${(metadata.durationHours * 250).toLocaleString("es-MX")} MXN`, {
-      x: 495,
-      y: y - 12,
-      size: 8.5,
-      font: fontBold,
-      color: darkGray,
-    });
-
-    y -= 32;
-
-    // Fila 2: Viáticos
-    page1.drawText(`Viáticos y Traslado (${metadata.viaticosZone})`, {
-      x: 50,
-      y: y - 12,
-      size: 8.5,
-      font: fontBold,
-      color: darkGray,
-    });
-    page1.drawText("1 servicio", { x: 340, y: y - 12, size: 8.5, font: fontRegular, color: darkGray });
-    page1.drawText(`$${metadata.viaticosCost} MXN`, { x: 420, y: y - 12, size: 8.5, font: fontRegular, color: darkGray });
-    page1.drawText(`$${metadata.viaticosCost.toLocaleString("es-MX")} MXN`, {
-      x: 495,
-      y: y - 12,
-      size: 8.5,
-      font: fontBold,
-      color: darkGray,
-    });
-
-    y -= 25;
-
-    // Fila 3: Consumo de Producto
-    page1.drawText("Consumo de Producto en Evento (Tequila, refrescos, insumos)", {
-      x: 50,
-      y: y - 12,
-      size: 8.5,
-      font: fontBold,
-      color: darkGray,
-    });
-    page1.drawText("No se cobra por adelantado; se liquida al concluir según consumo real", {
-      x: 50,
-      y: y - 23,
-      size: 7.5,
-      font: fontRegular,
-      color: mediumGray,
-    });
-    page1.drawText("A consumo", { x: 340, y: y - 12, size: 8, font: fontRegular, color: mediumGray });
-    page1.drawText("Según carta", { x: 420, y: y - 12, size: 8, font: fontRegular, color: mediumGray });
-    page1.drawText("En evento", { x: 500, y: y - 12, size: 8, font: fontBold, color: brandOrange });
-
-    y -= 30;
-  } else {
-    // Barra Libre
-    page1.drawText(`Servicio de Barra Libre Tequilitros (${metadata.durationHours} hrs)`, {
-      x: 50,
-      y: y - 12,
-      size: 8.5,
-      font: fontBold,
-      color: darkGray,
-    });
-    page1.drawText("Bartenders, coctelería con tequila, refrescos, jugos, hielo y cristalería", {
-      x: 50,
-      y: y - 23,
-      size: 7.5,
-      font: fontRegular,
-      color: mediumGray,
-    });
-    page1.drawText(`${data.guestCount} pers.`, { x: 340, y: y - 12, size: 8.5, font: fontRegular, color: darkGray });
-    page1.drawText(`$${metadata.pricePerGuest} MXN`, { x: 420, y: y - 12, size: 8.5, font: fontRegular, color: darkGray });
-    page1.drawText(`$${(data.guestCount * metadata.pricePerGuest).toLocaleString("es-MX")} MXN`, {
-      x: 495,
-      y: y - 12,
-      size: 8.5,
-      font: fontBold,
-      color: darkGray,
-    });
-
-    y -= 32;
-
-    if (metadata.extraHours > 0) {
-      page1.drawText(`Horas Extra de Atención (${metadata.extraHours} hr${metadata.extraHours > 1 ? "s" : ""})`, {
-        x: 50,
-        y: y - 12,
-        size: 8.5,
-        font: fontBold,
-        color: darkGray,
-      });
-      page1.drawText(`${metadata.extraHours} hrs`, { x: 340, y: y - 12, size: 8.5, font: fontRegular, color: darkGray });
-      page1.drawText(`$${data.guestCount * 20} MXN`, { x: 420, y: y - 12, size: 8.5, font: fontRegular, color: darkGray });
-      page1.drawText(`$${metadata.extraHoursCost.toLocaleString("es-MX")} MXN`, {
-        x: 495,
-        y: y - 12,
-        size: 8.5,
-        font: fontBold,
-        color: darkGray,
-      });
-      y -= 25;
-    }
-
-    page1.drawText(`Viáticos y Traslado (${metadata.viaticosZone})`, {
-      x: 50,
-      y: y - 12,
-      size: 8.5,
-      font: fontBold,
-      color: darkGray,
-    });
-    page1.drawText("1 servicio", { x: 340, y: y - 12, size: 8.5, font: fontRegular, color: darkGray });
-    page1.drawText(`$${metadata.viaticosCost} MXN`, { x: 420, y: y - 12, size: 8.5, font: fontRegular, color: darkGray });
-    page1.drawText(`$${metadata.viaticosCost.toLocaleString("es-MX")} MXN`, {
-      x: 495,
-      y: y - 12,
-      size: 8.5,
-      font: fontBold,
-      color: darkGray,
-    });
-
-    y -= 30;
+  flow.y -= 12;
+  if (!isContract) {
+    drawText(
+      flow,
+      `Vigencia: ${QUOTE_VALIDITY_DAYS} días para confirmar (válida hasta el ${formattedValidityDate})`,
+      { size: 8.5, font: flow.bold, color: COLORS.dark, align: "right" },
+    );
+    flow.y -= 4;
   }
+  flow.y -= 6;
+  drawRule(flow, COLORS.brandOrange, 1.5);
+  flow.y -= 20;
 
-  // Cuadro de Totales y Liquidación
-  y -= 10;
-  page1.drawRectangle({
-    x: 310,
-    y: y - 65,
-    width: 262,
-    height: 65,
-    color: lightBg,
-    borderColor: rgb(0.85, 0.87, 0.9),
-    borderWidth: 1,
+  // ------------------------------------------------- Título y datos base
+  line(flow, isConsumo ? "Barra a consumo para evento" : "Barra libre para evento", {
+    size: 15,
+    font: flow.bold,
+    color: COLORS.dark,
+    lineHeight: 19,
   });
-
-  page1.drawText(isConsumo ? "Total Fijo (Horas + Viáticos):" : "Total del Servicio:", {
-    x: 325,
-    y: y - 18,
-    size: 9,
-    font: fontBold,
-    color: darkGray,
-  });
-  page1.drawText(`$${data.saleAmount.toLocaleString("es-MX")} MXN`, {
-    x: 470,
-    y: y - 18,
-    size: 11,
-    font: fontBold,
-    color: darkGray,
-  });
-
-  page1.drawText(isConsumo ? "Monto para Congelar Fecha:" : "Anticipo Requerido (50%):", {
-    x: 325,
-    y: y - 35,
+  line(
+    flow,
+    `${formattedEventDate} · ${data.guestCount} invitados · ${data.location}`,
+    { size: 9.5, color: COLORS.medium, lineHeight: 13 },
+  );
+  line(flow, `Tipo de evento: ${metadata.eventType}`, { size: 9, color: COLORS.medium, lineHeight: 12 });
+  gap(flow, 2);
+  line(flow, "Datos del cliente", { size: 8, font: flow.bold, color: COLORS.medium, lineHeight: 10 });
+  line(
+    flow,
+    `${data.clientName} · Tel: ${data.clientPhone || "No especificado"}${metadata.clientEmail ? ` · ${metadata.clientEmail}` : ""}`,
+    { size: 10, font: flow.bold, color: COLORS.dark, lineHeight: 13 },
+  );
+  line(flow, `Atendido por: ${metadata.creatorName} (${metadata.branchName || "Sucursal"})`, {
     size: 8.5,
-    font: fontBold,
-    color: greenColor,
+    color: COLORS.medium,
+    lineHeight: 11,
   });
-  page1.drawText(`$${(metadata.depositPaid ?? depositRequired).toLocaleString("es-MX")} MXN`, {
-    x: 470,
-    y: y - 35,
-    size: 10,
-    font: fontBold,
-    color: greenColor,
+  gap(flow, 8);
+
+  // ------------------------------------------------------------- Ficha
+  drawEventSheet(flow, {
+    fecha: formattedEventDate,
+    horario: schedule ? `${schedule.startLabel} a ${schedule.endLabel}` : "A acordar con el cliente",
+    lugar: data.location,
+    invitados: `${data.guestCount} personas`,
+    invitadosNota: minimumApplied ? "Se aplicó el mínimo de 40 personas" : null,
+    duracion: `${metadata.durationHours} horas`,
+    viaticos: formatMoney(metadata.viaticosCost),
   });
 
-  page1.drawText(isConsumo ? "Consumo de Producto:" : "Saldo el Día del Evento:", {
-    x: 325,
-    y: y - 52,
-    size: 8.5,
-    font: fontBold,
-    color: brandOrange,
+  // ---------------------------------------------------------- Propuesta
+  sectionHeading(flow, "Propuesta de servicio");
+  line(flow, isConsumo ? "BARRA A CONSUMO" : "BARRA LIBRE", {
+    size: 15,
+    font: flow.bold,
+    color: COLORS.dark,
+    lineHeight: 18,
   });
-  page1.drawText(isConsumo ? "A liquidar en evento" : `$${balanceRemaining.toLocaleString("es-MX")} MXN`, {
-    x: 470,
-    y: y - 52,
+  line(flow, formatMoney(totalAmount), { size: 28, font: flow.bold, color: COLORS.brandOrange, lineHeight: 32 });
+  const parts: string[] = isConsumo
+    ? [`${formatMoney(baseAmount)} atención`, `${formatMoney(metadata.viaticosCost)} viáticos`]
+    : [
+        `${formatMoney(baseAmount)} servicio`,
+        ...(metadata.extraHoursCost > 0 ? [`${formatMoney(metadata.extraHoursCost)} horas extra`] : []),
+        `${formatMoney(metadata.viaticosCost)} viáticos`,
+      ];
+  line(flow, parts.join(" + "), { size: 9.5, color: COLORS.medium, lineHeight: 13 });
+  paragraph(flow, `Total en letra: ${amountInWords(totalAmount)}`, {
     size: 9,
-    font: fontBold,
-    color: brandOrange,
+    font: flow.bold,
+    color: COLORS.dark,
+    lineHeight: 12,
   });
+  line(flow, "Con El Colotlense, el destilado de agave de la casa · Destiladora del Norte", {
+    size: 9,
+    font: flow.bold,
+    color: COLORS.brandOrange,
+    lineHeight: 12,
+  });
+  line(flow, IVA_NOTE, { size: 8.5, color: COLORS.medium, lineHeight: 11 });
+  gap(flow, 4);
 
-  // Si es Barra a Consumo: Tabla Oficial de Precios
+  // ------------------------------------------- Desglose y alcance
+  sectionHeading(flow, "Desglose de la cotización");
+  paragraph(flow, buildBreakdownText(facts), { size: 9.5, lineHeight: 13.5 });
+  gap(flow, 4);
+  line(flow, "ALCANCE DEL SERVICIO", { size: 9, font: flow.bold, color: COLORS.dark, lineHeight: 12 });
+  paragraph(
+    flow,
+    isConsumo
+      ? "Incluye bartenders/personal de preparación, mobiliario de barra, mezcladores, hielo, vasos e insumos; el producto se cobra por consumo conforme al tarifario oficial. La atención y entrega de bebidas se realiza directamente en la barra."
+      : "Incluye bartenders/personal de preparación, las bebidas del menú, mezcladores, hielo, vasos e insumos. La atención y entrega de bebidas se realiza directamente en la barra.",
+    { size: 9.5, lineHeight: 13.5 },
+  );
+  gap(flow, 6);
+
+  // ------------------------------------------------------------- Banner
+  ensureSpace(flow, 52);
+  const bannerTop = flow.y + 10;
+  flow.page.drawRectangle({
+    x: MARGIN,
+    y: bannerTop - 46,
+    width: CONTENT_WIDTH,
+    height: 46,
+    color: COLORS.bannerBg,
+  });
+  flow.y = bannerTop - 14;
+  drawText(flow, "INCLUYE TODO LO NECESARIO PARA LA PREPARACIÓN DE BEBIDAS EN BARRA", {
+    size: 9.5,
+    font: flow.bold,
+    color: COLORS.dark,
+    align: "center",
+  });
+  flow.y -= 13;
+  drawText(flow, "Servicio exclusivamente de preparación. No incluye meseros ni distribución en mesas.", {
+    size: 8.5,
+    color: COLORS.medium,
+    align: "center",
+  });
+  flow.y -= 11;
+  drawText(flow, "TEQUILITROS | Preparación de bebidas en barra", {
+    size: 7.5,
+    color: COLORS.medium,
+    align: "center",
+  });
+  flow.y = bannerTop - 46 - 8;
+
+  // ------------------------------------------- Menú (libre) o tarifario (consumo)
   if (isConsumo) {
-    y -= 85;
-    page1.drawText("TARIFARIO OFICIAL POR PRODUCTO (BARRA A CONSUMO - PÁG. 4 DEL MANUAL)", {
-      x: 40,
-      y,
-      size: 8,
-      font: fontBold,
-      color: brandOrange,
+    sectionHeading(flow, "Tarifario oficial por producto (Barra a Consumo)");
+    paragraph(flow, "El producto se cobra únicamente por lo consumido, conforme a estos precios oficiales por unidad.", {
+      size: 9,
+      color: COLORS.medium,
+      lineHeight: 12,
     });
-
-    y -= 10;
+    gap(flow, 2);
+    const half = Math.ceil(CONSUMO_PRICES_CATALOG.length / 2);
     CONSUMO_PRICES_CATALOG.forEach((item, index) => {
-      const isCol2 = index >= 9;
-      const rowInCol = isCol2 ? index - 9 : index;
-      const itemX = isCol2 ? 310 : 40;
-      const itemY = y - rowInCol * 13;
-
-      page1.drawText(`• ${item.item}:`, {
+      const isCol2 = index >= half;
+      const rowInCol = isCol2 ? index - half : index;
+      const itemX = isCol2 ? MARGIN + CONTENT_WIDTH / 2 + 10 : MARGIN;
+      const itemY = flow.y - rowInCol * 13;
+      flow.page.drawText(sanitizePdfText(`• ${item.item}:`), {
         x: itemX,
         y: itemY,
-        size: 7.5,
-        font: fontRegular,
-        color: darkGray,
+        size: 7.8,
+        font: flow.regular,
+        color: COLORS.dark,
       });
-
-      page1.drawText(`$${item.price} MXN / ${item.unit}`, {
+      flow.page.drawText(sanitizePdfText(`$${item.price} MXN / ${item.unit}`), {
         x: itemX + 165,
         y: itemY,
-        size: 7.5,
-        font: fontBold,
-        color: darkGray,
+        size: 7.8,
+        font: flow.bold,
+        color: COLORS.dark,
       });
     });
-
-    y -= 9 * 13 + 15;
+    flow.y -= half * 13 + 6;
   } else {
-    y -= 85;
-  }
-
-  // Cláusulas resumidas al pie de página 1 o continuación
-  page1.drawText("CONDICIONES DE CONTRATACIÓN Y RESERVA", {
-    x: 40,
-    y,
-    size: 8,
-    font: fontBold,
-    color: darkGray,
-  });
-
-  y -= 12;
-  page1.drawText(
-    "1. Apartado con anticipo obligatorio no reembolsable · 2. Aforo total: Barra libre computa al 100% de asistentes (incluyendo niños y adultos)",
-    { x: 40, y, size: 6.8, font: fontRegular, color: mediumGray }
-  );
-  y -= 10;
-  page1.drawText(
-    "3. Cambios de fecha con mínimo 15 días de anticipación y sujetos a disponibilidad y aprobación mutua de Tequilitros",
-    { x: 40, y, size: 6.8, font: fontRegular, color: mediumGray }
-  );
-  y -= 10;
-  page1.drawText(
-    "4. Excedente de asistentes pagan tarifa unitaria + 10% de recargo · 5. Liquidación del saldo al inicio del servicio el día del evento",
-    { x: 40, y, size: 6.8, font: fontRegular, color: mediumGray }
-  );
-
-  // Sección de firmas al pie
-  y -= 35;
-  page1.drawLine({
-    start: { x: 70, y },
-    end: { x: 230, y },
-    thickness: 1,
-    color: rgb(0.7, 0.7, 0.7),
-  });
-  page1.drawText("TEQUILITROS® EVENTOS", { x: 105, y: y - 12, size: 7.5, font: fontBold, color: darkGray });
-  page1.drawText("Prestador del Servicio", { x: 112, y: y - 22, size: 6.5, font: fontRegular, color: mediumGray });
-
-  page1.drawLine({
-    start: { x: 380, y },
-    end: { x: 540, y },
-    thickness: 1,
-    color: rgb(0.7, 0.7, 0.7),
-  });
-  page1.drawText(data.clientName, { x: 410, y: y - 12, size: 7.5, font: fontBold, color: darkGray });
-  page1.drawText("Firma de Conformidad del Cliente", { x: 400, y: y - 22, size: 6.5, font: fontRegular, color: mediumGray });
-
-  // PÁGINA 2 (Para contratos oficiales): Cláusulas legales completas detalladas
-  if (isContract) {
-    const page2 = doc.addPage([612, 792]);
-    let y2 = 745;
-
-    page2.drawText("TÉRMINOS, CONDICIONES Y POLÍTICAS CONTRACTUALES", {
-      x: 40,
-      y: y2,
-      size: 12,
-      font: fontBold,
-      color: brandOrange,
-    });
-    page2.drawText(`Folio Oficial de Contrato: ${metadata.contractFolio || data.code}`, {
-      x: 40,
-      y: y2 - 14,
-      size: 8.5,
-      font: fontBold,
-      color: darkGray,
-    });
-
-    y2 -= 35;
-
-    OFFICIAL_CONTRACT_CLAUSES.forEach((clause) => {
-      page2.drawText(clause.title, {
-        x: 40,
-        y: y2,
+    sectionHeading(flow, "Menú de Barra Libre");
+    line(flow, "Bebidas incluidas en tu evento", { size: 11, font: flow.bold, color: COLORS.dark, lineHeight: 14 });
+    paragraph(
+      flow,
+      `Once opciones incluidas en la barra libre para ${data.guestCount} invitados durante las ${metadata.durationHours} horas contratadas.`,
+      { size: 9, color: COLORS.medium, lineHeight: 12 },
+    );
+    gap(flow, 3);
+    const rows = Math.ceil(BARRA_LIBRE_MENU.length / 2);
+    ensureSpace(flow, rows * 15 + 16);
+    BARRA_LIBRE_MENU.forEach((drink, index) => {
+      const isCol2 = index >= rows;
+      const rowInCol = isCol2 ? index - rows : index;
+      const itemX = isCol2 ? MARGIN + CONTENT_WIDTH / 2 + 10 : MARGIN;
+      const itemY = flow.y - rowInCol * 15;
+      flow.page.drawText(sanitizePdfText(String(index + 1).padStart(2, "0")), {
+        x: itemX,
+        y: itemY,
         size: 9.5,
-        font: fontBold,
-        color: darkGray,
+        font: flow.bold,
+        color: COLORS.brandOrange,
       });
-      y2 -= 13;
-
-      // Dividir texto largo en líneas
-      const words = clause.body.split(" ");
-      let currentLine = "";
-      for (const word of words) {
-        const testLine = currentLine ? `${currentLine} ${word}` : word;
-        if (testLine.length > 105) {
-          page2.drawText(currentLine, { x: 40, y: y2, size: 8, font: fontRegular, color: mediumGray });
-          y2 -= 11;
-          currentLine = word;
-        } else {
-          currentLine = testLine;
-        }
-      }
-      if (currentLine) {
-        page2.drawText(currentLine, { x: 40, y: y2, size: 8, font: fontRegular, color: mediumGray });
-        y2 -= 18;
-      }
+      flow.page.drawText(sanitizePdfText(drink), {
+        x: itemX + 24,
+        y: itemY,
+        size: 9.5,
+        font: flow.regular,
+        color: COLORS.dark,
+      });
     });
-
-    // Firmas al pie de página 2
-    y2 = 120;
-    page2.drawLine({ start: { x: 70, y: y2 }, end: { x: 230, y: y2 }, thickness: 1, color: rgb(0.7, 0.7, 0.7) });
-    page2.drawText("TEQUILITROS® EVENTOS", { x: 105, y: y2 - 12, size: 8, font: fontBold, color: darkGray });
-    page2.drawText("Prestador del Servicio", { x: 112, y: y2 - 22, size: 7, font: fontRegular, color: mediumGray });
-
-    page2.drawLine({ start: { x: 380, y: y2 }, end: { x: 540, y: y2 }, thickness: 1, color: rgb(0.7, 0.7, 0.7) });
-    page2.drawText(data.clientName, { x: 410, y: y2 - 12, size: 8, font: fontBold, color: darkGray });
-    page2.drawText("Firma de Conformidad del Cliente", { x: 400, y: y2 - 22, size: 7, font: fontRegular, color: mediumGray });
+    flow.y -= rows * 15 + 2;
+    paragraph(flow, "Todas las bebidas de este menú están incluidas en el servicio de barra libre cotizado.", {
+      size: 8.5,
+      color: COLORS.medium,
+      lineHeight: 11,
+    });
   }
+
+  // ------------------------------------------- Pago / comprobante
+  if (isContract) {
+    drawDepositReceipt(flow, {
+      depositPaid: depositPaid ?? depositRequired,
+      depositMethod: metadata.depositMethod || "Efectivo en Sucursal",
+      depositPaidAt: metadata.depositPaidAt,
+      receivedBy: metadata.depositReceivedByName || metadata.creatorName,
+      receivedBranch: metadata.depositBranchName || metadata.branchName || "Sucursal",
+      totalAmount,
+      balanceRemaining,
+      isConsumo,
+    });
+  } else {
+    drawPaymentBox(flow, {
+      depositRequired,
+      balanceRemaining,
+      isConsumo,
+    });
+  }
+
+  // ------------------------------------------------------------- Términos
+  if (isContract) {
+    sectionHeading(flow, "Términos, condiciones y políticas contractuales");
+    for (const clause of OFFICIAL_CONTRACT_CLAUSES) {
+      ensureSpace(flow, 30);
+      line(flow, clause.title, { size: 9.5, font: flow.bold, color: COLORS.dark, lineHeight: 12 });
+      paragraph(flow, clause.body, { size: 8.8, color: COLORS.medium, lineHeight: 12 });
+      gap(flow, 5);
+    }
+  } else {
+    sectionHeading(flow, "Términos y condiciones");
+    const terms = buildQuoteTerms(facts);
+    terms.forEach((term, index) => {
+      if (index === 7) {
+        ensureSpace(flow, 24);
+        gap(flow, 2);
+        line(flow, "TÉRMINOS Y CONTRATACIÓN", { size: 10, font: flow.bold, color: COLORS.dark, lineHeight: 13 });
+        gap(flow, 2);
+      }
+      ensureSpace(flow, 30);
+      line(flow, `${index + 1}. ${term.title}`, { size: 9.5, font: flow.bold, color: COLORS.dark, lineHeight: 12 });
+      paragraph(flow, term.body, { size: 8.8, color: COLORS.medium, lineHeight: 12 });
+      gap(flow, 5);
+    });
+  }
+
+  // ------------------------------------------------------------- Resumen
+  ensureSpace(flow, 130);
+  gap(flow, 4);
+  line(
+    flow,
+    isContract ? "Resumen del servicio" : isConsumo ? "Resumen de barra a consumo" : "Resumen de barra libre",
+    { size: 11, font: flow.bold, color: COLORS.dark, lineHeight: 14 },
+  );
+  gap(flow, 2);
+  const summaryRows: Array<[string, string, boolean?]> = [
+    ["Fecha", formattedEventDate],
+    ["Lugar", data.location],
+    ["Invitados", `${data.guestCount} personas`],
+    ["Duración", `${metadata.durationHours} horas`],
+    ["Viáticos", formatMoney(metadata.viaticosCost)],
+    ["Total", formatMoney(totalAmount), true],
+  ];
+  for (const [label, value, strong] of summaryRows) {
+    ensureSpace(flow, 16);
+    drawText(flow, label, { size: 9, font: flow.bold, color: COLORS.medium });
+    drawText(flow, value, {
+      x: MARGIN + 90,
+      size: strong ? 10.5 : 9.5,
+      font: flow.bold,
+      color: COLORS.dark,
+    });
+    flow.y -= 6;
+    drawRule(flow);
+    flow.y -= 9;
+  }
+  if (schedule) {
+    line(flow, `${metadata.durationHours} horas · ${schedule.startLabel} a ${schedule.endLabel}`, {
+      size: 9,
+      color: COLORS.medium,
+      lineHeight: 12,
+    });
+  }
+  if (metadata.specialNotes) {
+    paragraph(flow, `Notas: ${metadata.specialNotes}`, { size: 8.5, color: COLORS.medium, lineHeight: 11 });
+  }
+  gap(flow, 10);
+
+  // ---------------------------------------------------------- Aceptación
+  ensureSpace(flow, 80);
+  if (isContract) {
+    const sigY = flow.y;
+    flow.page.drawLine({ start: { x: 70, y: sigY }, end: { x: 230, y: sigY }, thickness: 1, color: rgb(0.7, 0.7, 0.7) });
+    flow.page.drawLine({ start: { x: 380, y: sigY }, end: { x: 540, y: sigY }, thickness: 1, color: rgb(0.7, 0.7, 0.7) });
+    flow.y = sigY - 12;
+    drawText(flow, "TEQUILITROS® EVENTOS", { x: 92, size: 8, font: flow.bold, color: COLORS.dark });
+    // Nombre del cliente centrado sobre su línea de firma
+    const nameWidth = textWidth(flow, data.clientName, flow.bold, 8);
+    flow.page.drawText(sanitizePdfText(data.clientName), {
+      x: 460 - nameWidth / 2,
+      y: flow.y,
+      size: 8,
+      font: flow.bold,
+      color: COLORS.dark,
+    });
+    flow.y -= 10;
+    drawText(flow, "Prestador del Servicio", { x: 105, size: 7, color: COLORS.medium });
+    drawText(flow, "Firma de Conformidad del Cliente", { x: 392, size: 7, color: COLORS.medium });
+    flow.y -= 12;
+  } else {
+    line(flow, "Aceptación del cliente", { size: 11, font: flow.bold, color: COLORS.dark, lineHeight: 14 });
+    gap(flow, 22);
+    const sigY = flow.y;
+    flow.page.drawLine({ start: { x: MARGIN, y: sigY }, end: { x: MARGIN + 240, y: sigY }, thickness: 1, color: rgb(0.7, 0.7, 0.7) });
+    flow.page.drawLine({ start: { x: MARGIN + 300, y: sigY }, end: { x: MARGIN + 430, y: sigY }, thickness: 1, color: rgb(0.7, 0.7, 0.7) });
+    flow.y = sigY - 12;
+    drawText(flow, "Nombre y firma", { x: MARGIN + 70, size: 8, color: COLORS.medium });
+    drawText(flow, "Fecha", { x: MARGIN + 345, size: 8, color: COLORS.medium });
+    flow.y -= 12;
+  }
+
+  // ------------------------------------------------------------- Pie
+  const pages = doc.getPages();
+  pages.forEach((page, index) => {
+    page.drawLine({
+      start: { x: MARGIN, y: 44 },
+      end: { x: PAGE_WIDTH - MARGIN, y: 44 },
+      thickness: 0.75,
+      color: COLORS.lightBorder,
+    });
+    page.drawText(sanitizePdfText(`TEQUILITROS · Barras Móviles & Eventos · WhatsApp ${OFFICIAL_WHATSAPP_DISPLAY}`), {
+      x: MARGIN,
+      y: 32,
+      size: 7.5,
+      font: flow.regular,
+      color: COLORS.medium,
+    });
+    const pageLabel = `Página ${index + 1} de ${pages.length}`;
+    page.drawText(pageLabel, {
+      x: PAGE_WIDTH - MARGIN - flow.regular.widthOfTextAtSize(pageLabel, 7.5),
+      y: 32,
+      size: 7.5,
+      font: flow.regular,
+      color: COLORS.medium,
+    });
+  });
 
   const pdfBytes = await doc.save();
   // pdf-lib expone una vista que puede estar respaldada por ArrayBufferLike.
   // Crear una copia DOM-compatible evita el conflicto de tipos de TS 5.9 y
   // mantiene el PDF idéntico para descarga, compartir y AirDrop.
   return new Blob([Uint8Array.from(pdfBytes)], { type: "application/pdf" });
+}
+
+// ---------------------------------------------------------------------------
+// Bloques compuestos
+// ---------------------------------------------------------------------------
+
+function drawEventSheet(
+  flow: Flow,
+  cells: {
+    fecha: string;
+    horario: string;
+    lugar: string;
+    invitados: string;
+    invitadosNota: string | null;
+    duracion: string;
+    viaticos: string;
+  },
+): void {
+  const colWidth = CONTENT_WIDTH / 3;
+  const rows: Array<Array<{ label: string; value: string; nota?: string | null }>> = [
+    [
+      { label: "FECHA", value: cells.fecha },
+      { label: "HORARIO", value: cells.horario },
+      { label: "LUGAR", value: cells.lugar },
+    ],
+    [
+      { label: "INVITADOS", value: cells.invitados, nota: cells.invitadosNota },
+      { label: "DURACIÓN", value: cells.duracion },
+      { label: "VIÁTICOS", value: cells.viaticos },
+    ],
+  ];
+
+  const rowHeights = rows.map((row) => {
+    let maxLines = 1;
+    for (const cell of row) {
+      const lines = wrapLines(flow, cell.value, flow.bold, 9.5, colWidth - 18).length;
+      maxLines = Math.max(maxLines, lines + (cell.nota ? 1 : 0));
+    }
+    return 26 + maxLines * 12;
+  });
+  const totalHeight = rowHeights.reduce((a, b) => a + b, 0);
+
+  ensureSpace(flow, totalHeight + 6);
+  const top = flow.y + 6;
+  flow.page.drawRectangle({
+    x: MARGIN,
+    y: top - totalHeight,
+    width: CONTENT_WIDTH,
+    height: totalHeight,
+    color: COLORS.lightBg,
+    borderColor: COLORS.lightBorder,
+    borderWidth: 1,
+  });
+  for (let c = 1; c < 3; c++) {
+    flow.page.drawLine({
+      start: { x: MARGIN + colWidth * c, y: top },
+      end: { x: MARGIN + colWidth * c, y: top - totalHeight },
+      thickness: 0.75,
+      color: COLORS.lightBorder,
+    });
+  }
+  flow.page.drawLine({
+    start: { x: MARGIN, y: top - rowHeights[0] },
+    end: { x: PAGE_WIDTH - MARGIN, y: top - rowHeights[0] },
+    thickness: 0.75,
+    color: COLORS.lightBorder,
+  });
+
+  let rowTop = top;
+  rows.forEach((row, rowIndex) => {
+    row.forEach((cell, colIndex) => {
+      const cellX = MARGIN + colWidth * colIndex + 9;
+      flow.page.drawText(sanitizePdfText(cell.label), {
+        x: cellX,
+        y: rowTop - 14,
+        size: 7,
+        font: flow.bold,
+        color: COLORS.medium,
+      });
+      const valueLines = wrapLines(flow, cell.value, flow.bold, 9.5, colWidth - 18);
+      valueLines.forEach((valueLine, i) => {
+        flow.page.drawText(valueLine, {
+          x: cellX,
+          y: rowTop - 27 - i * 12,
+          size: 9.5,
+          font: flow.bold,
+          color: COLORS.dark,
+        });
+      });
+      if (cell.nota) {
+        flow.page.drawText(sanitizePdfText(cell.nota), {
+          x: cellX,
+          y: rowTop - 27 - valueLines.length * 12,
+          size: 7.5,
+          font: flow.regular,
+          color: COLORS.medium,
+        });
+      }
+    });
+    rowTop -= rowHeights[rowIndex];
+  });
+
+  flow.y = top - totalHeight - 6;
+}
+
+function drawPaymentBox(
+  flow: Flow,
+  args: { depositRequired: number; balanceRemaining: number; isConsumo: boolean },
+): void {
+  const height = 118;
+  // Encabezado y recuadro viajan juntos: si no caben ambos, pasan a la siguiente página.
+  ensureSpace(flow, 26 + height + 10);
+  sectionHeading(flow, "Para apartar tu fecha");
+  const top = flow.y + 6;
+  flow.page.drawRectangle({
+    x: MARGIN,
+    y: top - height,
+    width: CONTENT_WIDTH,
+    height,
+    color: COLORS.greenBg,
+    borderColor: COLORS.green,
+    borderWidth: 1,
+  });
+  flow.y = top - 16;
+  if (args.isConsumo) {
+    line(flow, `Monto para congelar la fecha (100% horas + viáticos): ${formatMoney(args.depositRequired)}`, {
+      size: 10.5,
+      font: flow.bold,
+      color: COLORS.dark,
+      x: MARGIN + 12,
+      lineHeight: 14,
+    });
+    line(flow, "Consumo de producto: se liquida al concluir el evento, conforme al tarifario oficial.", {
+      size: 9,
+      color: COLORS.dark,
+      x: MARGIN + 12,
+      lineHeight: 12,
+    });
+  } else {
+    line(flow, `Anticipo requerido (50%): ${formatMoney(args.depositRequired)}`, {
+      size: 10.5,
+      font: flow.bold,
+      color: COLORS.dark,
+      x: MARGIN + 12,
+      lineHeight: 14,
+    });
+    line(flow, `Saldo el día del evento: ${formatMoney(args.balanceRemaining)}`, {
+      size: 9.5,
+      color: COLORS.dark,
+      x: MARGIN + 12,
+      lineHeight: 12,
+    });
+  }
+  gap(flow, 2);
+  line(flow, "Datos para transferencia o depósito:", { size: 9, font: flow.bold, color: COLORS.dark, x: MARGIN + 12, lineHeight: 12 });
+  line(flow, `CLABE: ${BANK_PAYMENT_INFO.clabe} · Beneficiario: ${BANK_PAYMENT_INFO.beneficiary}`, {
+    size: 9,
+    color: COLORS.dark,
+    x: MARGIN + 12,
+    lineHeight: 12,
+  });
+  line(flow, `Institución: ${BANK_PAYMENT_INFO.institution} · Celular vinculado a Dimo®: ${BANK_PAYMENT_INFO.dimoPhone}`, {
+    size: 9,
+    color: COLORS.dark,
+    x: MARGIN + 12,
+    lineHeight: 12,
+  });
+  line(flow, `También puedes pagar en efectivo en sucursal. Valida tu apartado por WhatsApp: ${OFFICIAL_WHATSAPP_DISPLAY}.`, {
+    size: 8.5,
+    color: COLORS.medium,
+    x: MARGIN + 12,
+    lineHeight: 11,
+  });
+  flow.y = top - height - 8;
+}
+
+function drawDepositReceipt(
+  flow: Flow,
+  args: {
+    depositPaid: number;
+    depositMethod: string;
+    depositPaidAt?: string;
+    receivedBy: string;
+    receivedBranch: string;
+    totalAmount: number;
+    balanceRemaining: number;
+    isConsumo: boolean;
+  },
+): void {
+  const hasBalance = !args.isConsumo && args.balanceRemaining > 0;
+  const height = hasBalance ? 158 : 104;
+  // Encabezado y recuadro viajan juntos: si no caben ambos, pasan a la siguiente página.
+  ensureSpace(flow, 26 + height + 10);
+  sectionHeading(flow, "Comprobante de anticipo");
+  const top = flow.y + 6;
+  flow.page.drawRectangle({
+    x: MARGIN,
+    y: top - height,
+    width: CONTENT_WIDTH,
+    height,
+    color: COLORS.greenBg,
+    borderColor: COLORS.green,
+    borderWidth: 1,
+  });
+  flow.y = top - 16;
+  line(flow, `Anticipo recibido: ${formatMoney(args.depositPaid)}`, {
+    size: 11.5,
+    font: flow.bold,
+    color: COLORS.green,
+    x: MARGIN + 12,
+    lineHeight: 15,
+  });
+  line(flow, `Método de pago: ${args.depositMethod}`, { size: 9.5, color: COLORS.dark, x: MARGIN + 12, lineHeight: 12 });
+  if (args.depositPaidAt) {
+    line(flow, `Fecha de pago: ${new Date(args.depositPaidAt).toLocaleString("es-MX")}`, {
+      size: 9.5,
+      color: COLORS.dark,
+      x: MARGIN + 12,
+      lineHeight: 12,
+    });
+  }
+  line(flow, `Recibido por: ${args.receivedBy} (${args.receivedBranch})`, {
+    size: 9.5,
+    color: COLORS.dark,
+    x: MARGIN + 12,
+    lineHeight: 12,
+  });
+  line(flow, `Total del servicio: ${formatMoney(args.totalAmount)}`, {
+    size: 9.5,
+    font: flow.bold,
+    color: COLORS.dark,
+    x: MARGIN + 12,
+    lineHeight: 13,
+  });
+  if (args.isConsumo) {
+    line(flow, "Consumo de producto: se liquida al concluir el evento, conforme al tarifario oficial.", {
+      size: 9,
+      color: COLORS.dark,
+      x: MARGIN + 12,
+      lineHeight: 12,
+    });
+  } else if (hasBalance) {
+    line(flow, `Saldo pendiente: ${formatMoney(args.balanceRemaining)}`, {
+      size: 9.5,
+      font: flow.bold,
+      color: COLORS.dark,
+      x: MARGIN + 12,
+      lineHeight: 13,
+    });
+    gap(flow, 2);
+    line(flow, "Datos para liquidar el saldo:", { size: 9, font: flow.bold, color: COLORS.dark, x: MARGIN + 12, lineHeight: 12 });
+    line(flow, `CLABE: ${BANK_PAYMENT_INFO.clabe} · Beneficiario: ${BANK_PAYMENT_INFO.beneficiary}`, {
+      size: 9,
+      color: COLORS.dark,
+      x: MARGIN + 12,
+      lineHeight: 12,
+    });
+    line(flow, `Institución: ${BANK_PAYMENT_INFO.institution} · Celular vinculado a Dimo®: ${BANK_PAYMENT_INFO.dimoPhone}`, {
+      size: 9,
+      color: COLORS.dark,
+      x: MARGIN + 12,
+      lineHeight: 12,
+    });
+  } else {
+    line(flow, "Saldo pendiente: $0 MXN. Servicio liquidado en su totalidad.", {
+      size: 9.5,
+      font: flow.bold,
+      color: COLORS.dark,
+      x: MARGIN + 12,
+      lineHeight: 13,
+    });
+  }
+  flow.y = top - height - 8;
 }
