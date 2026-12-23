@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { logoutAction } from "@/app/actions/login";
+import { clearOfflinePagesCache } from "@/lib/offline/shellCache";
 import type { User } from "@prisma/client";
 import {
   ChevronDownIcon,
@@ -32,6 +33,9 @@ export default function GlobalHeader({ user }: GlobalHeaderProps) {
   const isAdmin = user.role === "ADMIN";
 
   const handleLogout = async () => {
+    // La copia local del menú y de las áreas sin internet es de esta
+    // sesión: se borra antes de salir para que no la vea otro trabajador.
+    void clearOfflinePagesCache();
     await logoutAction();
   };
 
