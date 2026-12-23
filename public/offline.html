@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Maestro - Sin conexión</title>
+  <title>Maestro - Página no disponible sin conexión</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -60,6 +60,12 @@
     .btn:active {
       opacity: 0.8;
     }
+    .btn-secondary {
+      margin-top: 10px;
+      color: #e2e8f0;
+      background: transparent;
+      border: 1px solid #2e353b;
+    }
     .status-hint {
       margin-top: 16px;
       font-size: 12px;
@@ -70,10 +76,25 @@
 <body>
   <main class="card">
     <div class="icon">📡</div>
-    <h1>Sin conexión a internet</h1>
-    <p>Maestro requiere conexión a la red para sincronizar operaciones, asistencia y ventas de forma segura. Revisa tu conexión Wi-Fi o datos móviles.</p>
-    <button class="btn" onclick="window.location.href='https://www.destiladoradelnorte.com'">Reintentar conexión</button>
+    <h1>Página no disponible sin conexión</h1>
+    <p>Esta área de Maestro necesita internet y todavía no hay una copia guardada en este dispositivo. El menú principal, el punto de venta, los cortes de caja y el checador sí funcionan sin conexión: vuelve al menú principal y entra desde ahí.</p>
+    <button class="btn" onclick="irAlMenuPrincipal()">Ir al menú principal</button>
+    <button class="btn btn-secondary" onclick="window.location.reload()">Reintentar</button>
     <div class="status-hint">Destiladora del Norte · Sistema Operativo</div>
   </main>
+  <script>
+    function irAlMenuPrincipal() {
+      // En el navegador, el service worker sirve el menú principal desde
+      // la copia local del propio dominio. Dentro de la app (Capacitor)
+      // esta página es un archivo local y hay que ir a la dirección real.
+      var protocol = window.location.protocol;
+      var host = window.location.hostname;
+      if ((protocol === "http:" || protocol === "https:") && host !== "localhost" && host !== "127.0.0.1") {
+        window.location.href = window.location.origin + "/";
+      } else {
+        window.location.href = "https://www.destiladoradelnorte.com/";
+      }
+    }
+  </script>
 </body>
 </html>

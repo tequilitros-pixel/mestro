@@ -38,6 +38,7 @@ function provider(options: { readFails?: boolean; syncFails?: boolean; storageFa
         return options.malformed ? [null] : [{ status: "failed" }, { status: "pending" }];
       } };
       if (name === "@/lib/offline/sync") return { async syncOfflineQueue() { if (options.syncFails) throw new Error("Sync write failed"); } };
+      if (name === "@/lib/offline/shellCache") return { async warmOfflinePagesCache() {}, async clearOfflinePagesCache() {} };
       throw new Error(`Unexpected import ${name}`);
     },
   });

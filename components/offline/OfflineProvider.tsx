@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { listOperations } from "@/lib/offline/queue";
+import { warmOfflinePagesCache } from "@/lib/offline/shellCache";
 import { syncOfflineQueue } from "@/lib/offline/sync";
 import type { SyncSnapshot } from "@/lib/offline/types";
 
@@ -53,7 +54,12 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   useEffect(() => {
-    const handleOnline = () => void syncNow();
+    const handleOnline = () => {
+      void syncNow();
+      // Al volver la conexión se refresca también la copia local del
+      // menú y de las áreas que abren sin internet (una vez al día).
+      void warmOfflinePagesCache();
+    };
     const handleChange = () => void refresh();
 
     window.addEventListener("online", handleOnline);
@@ -64,7 +70,12 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       void syncNow();
       void (async () => {
         try {
-          if ("serviceWorker" in navigator) await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+          if ("serviceWorker" in navigator) {
+            await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+            // Con el worker registrado y red disponible, se precargan
+            // los documentos que deben abrir en frío sin internet.
+            if (navigator.onLine) await warmOfflinePagesCache();
+          }
         } catch (error) {
           console.error("No fue posible registrar el modo offline", error);
         }
