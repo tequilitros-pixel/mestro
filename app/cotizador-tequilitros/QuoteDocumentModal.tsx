@@ -378,8 +378,8 @@ export default function QuoteDocumentModal({
           )}
 
           {/* TABLA DE CONCEPTOS ECONÓMICOS */}
-          <div className="rounded-xl border border-outline-variant overflow-hidden print:border-gray-300">
-            <table className="w-full text-left text-xs sm:text-sm">
+          <div className="overflow-x-auto rounded-xl border border-outline-variant print:overflow-visible print:border-gray-300">
+            <table className="w-full min-w-[540px] text-left text-xs sm:text-sm print:min-w-0">
               <thead className="bg-surface-container-high border-b border-outline-variant print:bg-gray-100 print:border-gray-300 text-on-surface-variant print:text-black">
                 <tr>
                   <th className="py-2.5 px-4 font-bold">Concepto</th>

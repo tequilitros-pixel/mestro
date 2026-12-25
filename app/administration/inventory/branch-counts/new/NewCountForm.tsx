@@ -40,7 +40,7 @@ export default function NewCountForm({
   return (
     <form
       action={handleSubmit}
-      className="space-y-6 rounded-2xl border border-outline-variant bg-surface-container p-6"
+      className="w-full min-w-0 space-y-6 rounded-2xl border border-outline-variant bg-surface-container p-4 sm:p-6"
     >
       {result && !result.success && (
         <div className="rounded-xl border border-error/40 bg-error/10 p-4 text-sm text-error">

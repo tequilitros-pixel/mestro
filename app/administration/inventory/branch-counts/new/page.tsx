@@ -25,8 +25,8 @@ export default async function NewCountPage({
 
   return (
     <main className="min-h-screen bg-background px-4 py-8 text-on-surface">
-      <div className="mx-auto max-w-lg space-y-8">
-        <div>
+      <div className="mx-auto w-full max-w-lg space-y-8">
+        <div className="min-w-0">
           <h1 className="text-3xl font-bold">{inventoryCountTypeLabel(countType)}</h1>
           <p className="mt-3 text-on-surface-variant">
             {countType === "WEEKLY"

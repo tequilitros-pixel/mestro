@@ -217,7 +217,7 @@ export default function CotizadorForm({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-on-surface-variant bg-surface-container px-3 py-1.5 rounded-lg border border-outline-variant">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant bg-surface-container px-3 py-1.5 rounded-lg border border-outline-variant">
           <span>Atendido por:</span>
           <strong className="text-on-surface">{currentUser.name}</strong>
           <span className="text-primary font-semibold">({branchName})</span>
@@ -234,7 +234,7 @@ export default function CotizadorForm({
       {/* Grid: Formulario a la izquierda + Resumen a la derecha */}
       <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Columna Izquierda: Datos del Evento */}
-        <div className="lg:col-span-7 space-y-5 rounded-2xl border border-outline-variant bg-surface-container-low p-5 sm:p-7 shadow-sm">
+        <div className="min-w-0 lg:col-span-7 space-y-5 rounded-2xl border border-outline-variant bg-surface-container-low p-5 sm:p-7 shadow-sm">
           <h2 className="text-sm font-bold uppercase tracking-wider text-primary border-b border-outline-variant pb-2">
             1. Datos del Cliente y Sede
           </h2>
@@ -437,11 +437,11 @@ export default function CotizadorForm({
 
           {/* Cantidad de Invitados con Alerta de Aforo Total */}
           <div className="space-y-2">
-            <div className="flex justify-between items-center">
+            <div className="flex items-center justify-between gap-3">
               <label className="text-xs font-semibold text-on-surface">
                 {isConsumo ? "Asistentes Estimados (Referencial)" : "Número de Invitados (Aforo Total) *"}
               </label>
-              <span className="font-mono text-base font-bold text-primary">
+              <span className="shrink-0 whitespace-nowrap font-mono text-base font-bold text-primary">
                 {guestCount} personas
               </span>
             </div>
@@ -491,11 +491,11 @@ export default function CotizadorForm({
 
           {/* Duración de Horas */}
           <div className="space-y-2">
-            <div className="flex justify-between items-center">
+            <div className="flex items-center justify-between gap-3">
               <label className="text-xs font-semibold text-on-surface">
                 Horas de Servicio
               </label>
-              <span className="font-mono text-sm font-bold text-primary">
+              <span className="shrink-0 whitespace-nowrap font-mono text-sm font-bold text-primary">
                 {durationHours} horas {extraHours > 0 && `(+${extraHours} hr extra)`}
               </span>
             </div>
@@ -553,7 +553,7 @@ export default function CotizadorForm({
         </div>
 
         {/* Columna Derecha: Tarjeta de Desglose y Presupuesto en Vivo */}
-        <div className="lg:col-span-5 space-y-5 rounded-2xl border border-outline-variant bg-surface-container p-5 sm:p-7 shadow-sm sticky top-20">
+        <div className="min-w-0 lg:col-span-5 space-y-5 rounded-2xl border border-outline-variant bg-surface-container p-5 sm:p-7 shadow-sm sticky top-20">
           <div className="flex items-center justify-between border-b border-outline-variant pb-3">
             <span className="text-xs font-bold uppercase tracking-wider text-primary">
               Presupuesto en Tiempo Real
@@ -567,28 +567,28 @@ export default function CotizadorForm({
           <div className="space-y-2.5 text-xs">
             {isConsumo ? (
               <>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-3">
                   <span className="text-on-surface-variant">
                     Atención de Barra ({durationHours} hrs × $250/hr):
                   </span>
-                  <span className="font-mono font-semibold text-on-surface">
+                  <span className="shrink-0 whitespace-nowrap font-mono font-semibold text-on-surface">
                     ${atencionCost.toLocaleString("es-MX")} MXN
                   </span>
                 </div>
 
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-3">
                   <span className="text-on-surface-variant">
                     Viáticos ({selectedViatico.label.split("(")[0]}):
                   </span>
-                  <span className="font-mono font-semibold text-on-surface">
+                  <span className="shrink-0 whitespace-nowrap font-mono font-semibold text-on-surface">
                     +${selectedViatico.cost.toLocaleString("es-MX")} MXN
                   </span>
                 </div>
 
                 <div className="border-t border-outline-variant pt-3 space-y-1">
-                  <div className="flex justify-between items-baseline">
-                    <span className="text-sm font-bold text-on-surface">Total Fijo para Congelar:</span>
-                    <span className="font-mono text-2xl font-black text-primary">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 text-sm font-bold text-on-surface">Total Fijo para Congelar:</span>
+                    <span className="shrink-0 whitespace-nowrap font-mono text-2xl font-black text-primary">
                       ${totalAmount.toLocaleString("es-MX")} <span className="text-xs font-normal">MXN</span>
                     </span>
                   </div>
@@ -596,21 +596,21 @@ export default function CotizadorForm({
 
                 {/* Anticipo para apartar */}
                 <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 space-y-1">
-                  <div className="flex justify-between text-xs font-bold text-emerald-400">
+                  <div className="flex justify-between gap-3 text-xs font-bold text-emerald-400">
                     <span>Monto para Congelar Fecha:</span>
-                    <span className="font-mono text-sm">
+                    <span className="shrink-0 whitespace-nowrap font-mono text-sm">
                       ${depositRequired.toLocaleString("es-MX")} MXN
                     </span>
                   </div>
-                  <div className="flex justify-between text-[11px] text-emerald-400/80">
+                  <div className="flex justify-between gap-3 text-[11px] text-emerald-400/80">
                     <span>Saldo de atención y viáticos:</span>
-                    <span className="font-mono">$0 MXN (100% cubierto)</span>
+                    <span className="shrink-0 whitespace-nowrap font-mono">$0 MXN (100% cubierto)</span>
                   </div>
                 </div>
 
                 {/* Producto a Consumo */}
                 <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 space-y-1.5">
-                  <div className="flex justify-between text-xs font-bold text-amber-400">
+                  <div className="flex justify-between gap-3 text-xs font-bold text-amber-400">
                     <span>🍸 Producto Consumido:</span>
                     <span>A liquidar en evento</span>
                   </div>
@@ -633,9 +633,9 @@ export default function CotizadorForm({
                     </p>
                     <div className="space-y-1 text-[11px]">
                       {CONSUMO_PRICES_CATALOG.map((p, idx) => (
-                        <div key={idx} className="flex justify-between border-b border-outline-variant/30 py-0.5">
+                        <div key={idx} className="flex justify-between gap-3 border-b border-outline-variant/30 py-0.5">
                           <span className="text-on-surface-variant">{p.item}</span>
-                          <span className="font-mono font-bold text-on-surface">
+                          <span className="shrink-0 whitespace-nowrap font-mono font-bold text-on-surface">
                             ${p.price} <span className="text-[10px] font-normal text-on-surface-variant">/{p.unit}</span>
                           </span>
                         </div>
@@ -646,39 +646,39 @@ export default function CotizadorForm({
               </>
             ) : (
               <>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-3">
                   <span className="text-on-surface-variant">
                     Barra Libre (base 4 hrs):
                   </span>
-                  <span className="font-mono font-semibold text-on-surface">
+                  <span className="shrink-0 whitespace-nowrap font-mono font-semibold text-on-surface">
                     ${baseServiceCost.toLocaleString("es-MX")} MXN
                   </span>
                 </div>
 
                 {extraHours > 0 && (
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-3">
                     <span className="text-on-surface-variant">
                       Horas Extra ({extraHours} hr{extraHours > 1 ? "s" : ""}):
                     </span>
-                    <span className="font-mono font-semibold text-on-surface">
+                    <span className="shrink-0 whitespace-nowrap font-mono font-semibold text-on-surface">
                       +${extraHoursCost.toLocaleString("es-MX")} MXN
                     </span>
                   </div>
                 )}
 
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-3">
                   <span className="text-on-surface-variant">
                     Viáticos ({selectedViatico.label.split("(")[0]}):
                   </span>
-                  <span className="font-mono font-semibold text-on-surface">
+                  <span className="shrink-0 whitespace-nowrap font-mono font-semibold text-on-surface">
                     +${selectedViatico.cost.toLocaleString("es-MX")} MXN
                   </span>
                 </div>
 
                 <div className="border-t border-outline-variant pt-3 space-y-1">
-                  <div className="flex justify-between items-baseline">
-                    <span className="text-sm font-bold text-on-surface">Total Inversión:</span>
-                    <span className="font-mono text-2xl font-black text-primary">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 text-sm font-bold text-on-surface">Total Inversión:</span>
+                    <span className="shrink-0 whitespace-nowrap font-mono text-2xl font-black text-primary">
                       ${totalAmount.toLocaleString("es-MX")} <span className="text-xs font-normal">MXN</span>
                     </span>
                   </div>
@@ -686,15 +686,15 @@ export default function CotizadorForm({
 
                 {/* Anticipo del 50% */}
                 <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 space-y-1">
-                  <div className="flex justify-between text-xs font-bold text-emerald-400">
+                  <div className="flex justify-between gap-3 text-xs font-bold text-emerald-400">
                     <span>Anticipo para Apartar (50%):</span>
-                    <span className="font-mono text-sm">
+                    <span className="shrink-0 whitespace-nowrap font-mono text-sm">
                       ${depositRequired.toLocaleString("es-MX")} MXN
                     </span>
                   </div>
-                  <div className="flex justify-between text-[11px] text-emerald-400/80">
+                  <div className="flex justify-between gap-3 text-[11px] text-emerald-400/80">
                     <span>Saldo el día del evento:</span>
-                    <span className="font-mono">${balanceRemaining.toLocaleString("es-MX")} MXN</span>
+                    <span className="shrink-0 whitespace-nowrap font-mono">${balanceRemaining.toLocaleString("es-MX")} MXN</span>
                   </div>
                 </div>
               </>

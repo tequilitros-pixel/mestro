@@ -846,12 +846,12 @@ export default function PosSellClient({
   }
 
   return (
-    <div className={`flex flex-col lg:flex-row ${expanded ? "h-dvh" : "h-[calc(100vh-4rem)]"}`}>
+    <div className={`flex w-full max-w-full flex-col lg:flex-row ${expanded ? "h-dvh" : "h-[calc(100vh-4rem)]"}`}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-b border-outline-variant lg:border-b-0 lg:border-r">
         <div className="flex shrink-0 flex-col gap-2 border-b border-outline-variant px-3 py-2">
-          <div className="flex items-center gap-2">
-            <CashRegisterIcon className="h-5 w-5 text-primary" />
-            <h1 className="text-lg font-bold text-on-surface">{title}</h1>
+          <div className="flex min-w-0 items-center gap-2">
+            <CashRegisterIcon className="h-5 w-5 shrink-0 text-primary" />
+            <h1 className="min-w-0 truncate text-lg font-bold text-on-surface">{title}</h1>
             <button
               type="button"
               onClick={() => setExpanded((value) => !value)}
@@ -873,7 +873,7 @@ export default function PosSellClient({
           </div>
 
           {!expanded && (
-          <div aria-label="Acciones del punto de venta" className="flex items-center gap-1.5 overflow-x-auto pb-1 [&>a]:shrink-0 [&>a]:whitespace-nowrap [&>a]:px-2 [&>a]:py-1.5 [&>a]:text-xs [&>select]:shrink-0">
+          <div aria-label="Acciones del punto de venta" className="flex w-full min-w-0 max-w-full items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>a]:shrink-0 [&>a]:whitespace-nowrap [&>a]:px-2 [&>a]:py-1.5 [&>a]:text-xs [&>select]:shrink-0 [&>select]:max-w-[45vw]">
             <select
               aria-label="Sucursal de venta"
               value={branchId}
@@ -1014,7 +1014,7 @@ export default function PosSellClient({
         )}
 
         {categories && categories.length > 0 && (
-          <div className="relative shrink-0 border-b border-outline-variant">
+          <div className="relative max-w-full shrink-0 border-b border-outline-variant">
             <div
               ref={categoryRowRef}
               aria-label="Categorías del catálogo"
@@ -1133,7 +1133,7 @@ export default function PosSellClient({
         </div>
       </div>
 
-      <div className={`flex min-h-0 w-full flex-col lg:shrink-0 ${expanded ? "lg:w-80 xl:w-96" : "lg:w-72 xl:w-80"}`}>
+      <div className={`flex min-h-0 w-full min-w-0 max-w-full flex-col lg:shrink-0 ${expanded ? "lg:w-80 xl:w-96" : "lg:w-72 xl:w-80"}`}>
         <div className="flex items-center justify-between border-b border-outline-variant p-4">
           <h2 className="text-sm font-bold uppercase tracking-wide text-on-surface-variant">
             Carrito
@@ -1317,19 +1317,19 @@ export default function PosSellClient({
           )}
 
           <div className="space-y-1 text-sm">
-            <div className="flex justify-between text-on-surface-variant">
-              <span>Subtotal</span>
-              <span>{formatCurrency(subtotal)}</span>
+            <div className="flex items-baseline justify-between gap-3 text-on-surface-variant">
+              <span className="min-w-0">Subtotal</span>
+              <span className="shrink-0 whitespace-nowrap">{formatCurrency(subtotal)}</span>
             </div>
             {clampedDiscount > 0 && (
-              <div className="flex justify-between text-on-surface-variant">
-                <span>Descuento</span>
-                <span>−{formatCurrency(clampedDiscount)}</span>
+              <div className="flex items-baseline justify-between gap-3 text-on-surface-variant">
+                <span className="min-w-0">Descuento</span>
+                <span className="shrink-0 whitespace-nowrap">−{formatCurrency(clampedDiscount)}</span>
               </div>
             )}
-            <div className={`flex justify-between font-bold text-on-surface ${expanded ? "text-2xl" : "text-lg"}`}>
-              <span>Total</span>
-              <span>{formatCurrency(total)}</span>
+            <div className={`flex items-baseline justify-between gap-3 font-bold text-on-surface ${expanded ? "text-2xl" : "text-lg"}`}>
+              <span className="min-w-0">Total</span>
+              <span className="shrink-0 whitespace-nowrap">{formatCurrency(total)}</span>
             </div>
           </div>
 
