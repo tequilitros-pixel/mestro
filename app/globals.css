@@ -274,6 +274,23 @@ body.pos-expanded .main-nav-toggle {
 .module-drawer { animation: module-drawer-in 180ms cubic-bezier(.2,.8,.2,1) both; transform-origin: left center; }
 @keyframes module-drawer-in { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: translateX(0); } }
 
+@media (max-width: 767px) {
+  /* Endurecimiento responsive (iPhone): los hijos de un flex/grid no
+     deben empujar la página fuera del viewport. Por defecto un hijo
+     flex/grid no se encoge por debajo de su contenido (min-width:auto)
+     y una fila con un texto o control largo termina cortada a la
+     derecha; con min-width:0 el contenido se ajusta o se desplaza
+     dentro de su propio contenedor. Los elementos con shrink-0 no se
+     ven afectados (flex-shrink manda sobre el ancho mínimo). */
+  .app-content :where(.flex, .grid) > * {
+    min-width: 0;
+  }
+
+  .app-content :where(svg, canvas) {
+    max-width: 100%;
+  }
+}
+
 @media (max-width: 639px) {
   /* Las pestañas de Caldera y Cocimiento deben seguir siendo navegables
      sin recortar controles en un viewport estrecho. */

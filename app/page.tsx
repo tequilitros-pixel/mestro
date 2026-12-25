@@ -231,11 +231,14 @@ export default async function HomePage() {
           <img
             src="/images/el-colotlense-hero.jpg"
             alt=""
-            className="absolute inset-0 h-full w-full object-cover"
+            className="absolute inset-0 h-full w-full object-cover object-[center_30%] sm:object-center"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/55 to-black/25" />
 
-          <div className="relative flex min-h-[300px] flex-col items-center justify-end px-4 pb-8 pt-14 text-center sm:min-h-[360px] sm:px-6">
+          {/* La foto del hero es vertical (1200×1800): en móvil la banda
+              va más alta para que la botella se vea casi completa en vez
+              de una franja con zoom; en sm+ se conserva la banda ancha. */}
+          <div className="relative flex min-h-[470px] flex-col items-center justify-end px-4 pb-8 pt-14 text-center sm:min-h-[360px] sm:px-6">
             <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.35em] text-secondary">
               Destiladora del Norte
             </p>
