@@ -13,6 +13,10 @@ import {
   todayDateOnly,
 } from "@/lib/dateOnly";
 import { isPayrollDateLocked, PAYROLL_LOCKED_MESSAGE } from "@/lib/payroll/periodLock";
+import {
+  planClearEmployeeWeek,
+  planCopyPreviousWeekForEmployee,
+} from "@/lib/schedule/employeeWeek";
 import { availabilityConflict, getAvailabilityMatrix, getEffectiveAvailability } from "@/lib/availability";
 
 /**
@@ -615,6 +619,153 @@ export async function copyPreviousWeekAction(weekStart: string) {
   revalidatePath("/timeclock/calendar");
 
   return { success: true, count: previousShifts.length };
+}
+
+/**
+ * Copia los turnos de la semana anterior de UN solo trabajador a la
+ * semana indicada (como borradores), sin tocar a los demás. Los
+ * turnos que ya existen idénticos en la semana destino se saltan:
+ * nunca se duplica un turno.
+ */
+export async function copyPreviousWeekForEmployeeAction(weekStart: string, userId: string) {
+  const admin = await getCurrentUser();
+  if (!admin || admin.role !== "ADMIN") {
+    return { error: "No tienes permiso" };
+  }
+
+  if (!userId) return { error: "Empleado no válido" };
+
+  const currentMondayStr = mondayOfWeek(weekStart);
+  const previousMondayStr = addDaysToDateOnly(currentMondayStr, -7);
+  const previousStart = parseDateOnly(previousMondayStr);
+  const previousEnd = parseDateOnly(currentMondayStr);
+  const currentEnd = parseDateOnly(addDaysToDateOnly(currentMondayStr, 7));
+
+  const [previousShifts, targetShifts] = await Promise.all([
+    prisma.scheduledShift.findMany({
+      where: { userId, date: { gte: previousStart, lt: previousEnd } },
+    }),
+    prisma.scheduledShift.findMany({
+      where: { userId, date: { gte: previousEnd, lt: currentEnd } },
+    }),
+  ]);
+
+  if (previousShifts.length === 0) {
+    return { error: "Este trabajador no tiene turnos en la semana anterior para copiar." };
+  }
+
+  const plan = planCopyPreviousWeekForEmployee({
+    previousWeekShifts: previousShifts.map((s) => ({
+      ...s,
+      date: formatDateOnly(s.date),
+    })),
+    targetWeekShifts: targetShifts.map((s) => ({
+      ...s,
+      date: formatDateOnly(s.date),
+    })),
+    userId,
+  });
+
+  if (plan.toCreate.length === 0) {
+    return {
+      error:
+        "Todos los turnos de la semana anterior ya existen en esta semana; no se creó ningún duplicado.",
+    };
+  }
+
+  for (const planned of plan.toCreate) {
+    if (await isPayrollDateLocked(planned.date)) return { error: PAYROLL_LOCKED_MESSAGE };
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await ensureEmployeeStartsAsDraft(tx, currentMondayStr, userId);
+    await tx.scheduledShift.createMany({
+      data: plan.toCreate.map((planned) => ({
+        userId: planned.userId,
+        branchId: planned.branchId,
+        date: parseDateOnly(planned.date),
+        type: planned.type,
+        startTime: planned.startTime,
+        endTime: planned.endTime,
+        position: planned.position,
+        notes: planned.notes,
+        publicationStatus: "DRAFT",
+      })),
+    });
+  });
+
+  revalidatePath("/administration/schedule");
+  revalidatePath("/timeclock/calendar");
+
+  return { success: true, created: plan.toCreate.length, skipped: plan.skippedIdentical };
+}
+
+/**
+ * Elimina TODOS los turnos de un trabajador en la semana indicada
+ * (borradores y publicados), sin tocar a otros trabajadores ni a
+ * otras semanas. Los turnos que ya tienen una checada vinculada no
+ * se borran (quedaría desvinculado el registro ya trabajado) y se
+ * reportan como protegidos.
+ */
+export async function clearEmployeeWeekShiftsAction(weekStart: string, userId: string) {
+  const admin = await getCurrentUser();
+  if (!admin || admin.role !== "ADMIN") {
+    return { error: "No tienes permiso" };
+  }
+
+  if (!userId) return { error: "Empleado no válido" };
+
+  const mondayStr = mondayOfWeek(weekStart);
+  const start = parseDateOnly(mondayStr);
+  const end = parseDateOnly(addDaysToDateOnly(mondayStr, 7));
+
+  const shifts = await prisma.scheduledShift.findMany({
+    where: { userId, date: { gte: start, lt: end } },
+    include: { timeClockEntries: { select: { id: true }, take: 1 } },
+  });
+
+  if (shifts.length === 0) {
+    return { error: "Este trabajador no tiene turnos esta semana." };
+  }
+
+  const plan = planClearEmployeeWeek(
+    shifts.map((s) => ({
+      ...s,
+      date: formatDateOnly(s.date),
+      hasTimeClockEntry: s.timeClockEntries.length > 0,
+    })),
+    userId,
+  );
+
+  const deletableDates = new Set(
+    shifts.filter((s) => plan.deletableIds.includes(s.id)).map((s) => formatDateOnly(s.date)),
+  );
+  for (const dateStr of deletableDates) {
+    if (await isPayrollDateLocked(dateStr)) return { error: PAYROLL_LOCKED_MESSAGE };
+  }
+
+  if (plan.deletableIds.length === 0) {
+    return {
+      error:
+        "Todos los turnos de este trabajador en la semana ya tienen checada registrada y no se pueden eliminar.",
+    };
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await ensureEmployeeStartsAsDraft(tx, mondayStr, userId);
+    await tx.scheduledShift.deleteMany({ where: { id: { in: plan.deletableIds } } });
+  });
+
+  revalidatePath("/administration/schedule");
+  revalidatePath("/timeclock/calendar");
+
+  return {
+    success: true,
+    deleted: plan.deletableIds.length,
+    draft: plan.draft,
+    published: plan.published,
+    protectedCount: plan.protectedIds.length,
+  };
 }
 
 export async function getBranchScheduleTemplates() {
