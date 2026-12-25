@@ -7,6 +7,8 @@ import {
   publishWeekAction,
   unpublishWeekAction,
   copyPreviousWeekAction,
+  copyPreviousWeekForEmployeeAction,
+  clearEmployeeWeekShiftsAction,
   moveScheduledShiftAction,
   copyShiftToCellAction,
 } from "@/app/actions/schedule";
@@ -393,6 +395,13 @@ function MobileDayView({
   employeePublication,
   publishingEmployeeId,
   onPublishEmployee,
+  employeeWeekCounts,
+  employeeAction,
+  employeeConfirm,
+  onCopyEmployeeWeek,
+  onClearEmployeeWeek,
+  onConfirmEmployeeWeek,
+  onCancelEmployeeConfirm,
   onShiftClick,
   onAddClick,
   availability,
@@ -411,6 +420,13 @@ function MobileDayView({
   employeePublication: Map<string, { published: boolean; hasShifts: boolean }>;
   publishingEmployeeId: string | null;
   onPublishEmployee: (userId: string) => void;
+  employeeWeekCounts: Map<string, EmployeeWeekCounts>;
+  employeeAction: { userId: string; kind: EmployeeWeekActionKind } | null;
+  employeeConfirm: { userId: string; kind: EmployeeWeekActionKind } | null;
+  onCopyEmployeeWeek: (employee: Employee) => void;
+  onClearEmployeeWeek: (employee: Employee) => void;
+  onConfirmEmployeeWeek: (employee: Employee) => void;
+  onCancelEmployeeConfirm: () => void;
   onShiftClick: (shift: Shift) => void;
   onAddClick: (userId: string, date: string) => void;
   availability: GridData["availability"];
@@ -516,6 +532,20 @@ function MobileDayView({
                 })()}
               </div>
 
+              <EmployeeWeekActions
+                counts={
+                  employeeWeekCounts.get(employee.id) ?? { total: 0, draft: 0, published: 0 }
+                }
+                busy={employeeAction?.userId === employee.id ? employeeAction.kind : null}
+                confirm={
+                  employeeConfirm?.userId === employee.id ? employeeConfirm.kind : null
+                }
+                onCopy={() => onCopyEmployeeWeek(employee)}
+                onClear={() => onClearEmployeeWeek(employee)}
+                onConfirm={() => onConfirmEmployeeWeek(employee)}
+                onCancel={onCancelEmployeeConfirm}
+              />
+
               {hasAlert && (
                 <p className="mt-2 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-error">
                   <AlertIcon className="h-3 w-3" />
@@ -561,6 +591,118 @@ function MobileDayView({
   );
 }
 
+type EmployeeWeekActionKind = "copy" | "clear";
+type EmployeeWeekCounts = { total: number; draft: number; published: number };
+
+/**
+ * Acciones de semana por trabajador, junto al botón de publicar por
+ * empleado: copiar SOLO sus turnos de la semana anterior y limpiar
+ * (eliminar) todos sus turnos de la semana visible. La limpieza
+ * siempre pide confirmación en línea con el conteo de turnos y su
+ * estado; la copia la pide solo si el trabajador ya tiene turnos
+ * esta semana (se mezclarían con los copiados).
+ */
+type EmployeeWeekActionsProps = {
+  counts: EmployeeWeekCounts;
+  busy: EmployeeWeekActionKind | null;
+  confirm: EmployeeWeekActionKind | null;
+  onCopy: () => void;
+  onClear: () => void;
+  onConfirm: () => void;
+  onCancel: () => void;
+};
+
+function EmployeeWeekActions({
+  counts,
+  busy,
+  confirm,
+  onCopy,
+  onClear,
+  onConfirm,
+  onCancel,
+}: EmployeeWeekActionsProps) {
+  if (confirm === "clear") {
+    return (
+      <div className="mt-1.5 rounded-lg border border-error/30 bg-error/5 px-2 py-1.5">
+        <p className="text-[10px] font-semibold leading-snug text-error">
+          ¿Limpiar los {counts.total} turnos de esta semana? {counts.draft} en borrador ·{" "}
+          {counts.published} publicados. No se puede deshacer.
+        </p>
+        <div className="mt-1.5 flex gap-1.5">
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={busy === "clear"}
+            className="rounded bg-error px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-white transition hover:opacity-90 disabled:opacity-60"
+          >
+            {busy === "clear" ? "..." : "Limpiar"}
+          </button>
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={busy === "clear"}
+            className="rounded bg-surface-container-highest px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-on-surface-variant transition hover:text-on-surface disabled:opacity-60"
+          >
+            Cancelar
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (confirm === "copy") {
+    return (
+      <div className="mt-1.5 rounded-lg border border-primary/30 bg-primary/5 px-2 py-1.5">
+        <p className="text-[10px] font-semibold leading-snug text-on-surface">
+          Ya tiene {counts.total} turnos esta semana. Se agregarán solo los de la semana
+          anterior que no existan ya; no se duplica ninguno.
+        </p>
+        <div className="mt-1.5 flex gap-1.5">
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={busy === "copy"}
+            className="rounded bg-primary px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-on-primary transition hover:opacity-90 disabled:opacity-60"
+          >
+            {busy === "copy" ? "..." : "Copiar"}
+          </button>
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={busy === "copy"}
+            className="rounded bg-surface-container-highest px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-on-surface-variant transition hover:text-on-surface disabled:opacity-60"
+          >
+            Cancelar
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-1 flex items-center gap-1.5">
+      <button
+        type="button"
+        onClick={onCopy}
+        disabled={busy !== null}
+        title="Copiar los turnos de la semana anterior de este trabajador"
+        className="rounded bg-surface-container-highest px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-on-surface-variant transition hover:text-primary disabled:opacity-60"
+      >
+        {busy === "copy" ? "..." : "Copiar ant."}
+      </button>
+      <button
+        type="button"
+        onClick={onClear}
+        disabled={busy !== null || counts.total === 0}
+        title="Eliminar todos los turnos de este trabajador en la semana"
+        className="rounded bg-surface-container-highest px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-on-surface-variant transition hover:text-error disabled:opacity-40"
+      >
+        {busy === "clear" ? "..." : "Limpiar"}
+      </button>
+    </div>
+  );
+}
+
 type ModalState =
   | { mode: "create"; userId: string; date: string }
   | { mode: "edit"; shift: Shift };
@@ -574,6 +716,14 @@ export default function ScheduleGrid() {
   const [modal, setModal] = useState<ModalState | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [publishingEmployeeId, setPublishingEmployeeId] = useState<string | null>(null);
+  const [employeeAction, setEmployeeAction] = useState<{
+    userId: string;
+    kind: EmployeeWeekActionKind;
+  } | null>(null);
+  const [employeeConfirm, setEmployeeConfirm] = useState<{
+    userId: string;
+    kind: EmployeeWeekActionKind;
+  } | null>(null);
   const [showAvailability, setShowAvailability] = useState(true);
   const [mobileDayIndex, setMobileDayIndex] = useState(0);
   const [copying, setCopying] = useState(false);
@@ -832,6 +982,66 @@ export default function ScheduleGrid() {
     load();
   }
 
+  async function runCopyEmployeePrevious(employee: Employee) {
+    setEmployeeAction({ userId: employee.id, kind: "copy" });
+    setEmployeeConfirm(null);
+    setError(null);
+
+    const result = await copyPreviousWeekForEmployeeAction(weekStart, employee.id);
+
+    setEmployeeAction(null);
+
+    if ("error" in result && result.error) {
+      showToast(result.error, "error");
+      return;
+    }
+
+    if ("created" in result) {
+      const skipped = result.skipped ?? 0;
+      showToast(
+        `Se copiaron ${result.created} turnos de la semana anterior para ${employee.name}.` +
+          (skipped > 0 ? ` ${skipped} ya existían y no se duplicaron.` : ""),
+      );
+    }
+    load();
+  }
+
+  function handleCopyEmployeePrevious(employee: Employee) {
+    // Si ya tiene turnos esta semana, primero avisa que se mezclarán.
+    const ownCount = data?.shifts.filter((s) => s.userId === employee.id).length ?? 0;
+    if (ownCount > 0) {
+      setEmployeeConfirm({ userId: employee.id, kind: "copy" });
+      return;
+    }
+    void runCopyEmployeePrevious(employee);
+  }
+
+  async function runClearEmployeeWeek(employee: Employee) {
+    setEmployeeAction({ userId: employee.id, kind: "clear" });
+    setEmployeeConfirm(null);
+    setError(null);
+
+    const result = await clearEmployeeWeekShiftsAction(weekStart, employee.id);
+
+    setEmployeeAction(null);
+
+    if ("error" in result && result.error) {
+      showToast(result.error, "error");
+      return;
+    }
+
+    if ("deleted" in result) {
+      const protectedCount = result.protectedCount ?? 0;
+      showToast(
+        `Se eliminaron ${result.deleted} turnos de ${employee.name} esta semana.` +
+          (protectedCount > 0
+            ? ` ${protectedCount} con checada registrada no se tocaron.`
+            : ""),
+      );
+    }
+    load();
+  }
+
   const days = useMemo(() => {
     const list: Date[] = [];
     for (let i = 0; i < 7; i++) list.push(parseDateOnly(addDaysToDateOnly(weekStart, i)));
@@ -880,6 +1090,28 @@ export default function ScheduleGrid() {
 
     return map;
   }, [data]);
+
+  const employeeWeekCounts = useMemo(() => {
+    const map = new Map<string, EmployeeWeekCounts>();
+    if (!data) return map;
+
+    for (const employee of data.employees) {
+      const own = data.shifts.filter((shift) => shift.userId === employee.id);
+      map.set(employee.id, {
+        total: own.length,
+        draft: own.filter((shift) => shift.publicationStatus === "DRAFT").length,
+        published: own.filter((shift) => shift.publicationStatus === "PUBLISHED").length,
+      });
+    }
+
+    return map;
+  }, [data]);
+
+  function handleEmployeeWeekConfirm(employee: Employee) {
+    if (employeeConfirm?.userId !== employee.id) return;
+    if (employeeConfirm.kind === "copy") void runCopyEmployeePrevious(employee);
+    if (employeeConfirm.kind === "clear") void runClearEmployeeWeek(employee);
+  }
 
   const shiftsByCell = useMemo(() => {
     const map = new Map<string, Shift[]>();
@@ -1381,6 +1613,15 @@ export default function ScheduleGrid() {
               employeePublication={employeePublication}
               publishingEmployeeId={publishingEmployeeId}
               onPublishEmployee={handlePublishEmployee}
+              employeeWeekCounts={employeeWeekCounts}
+              employeeAction={employeeAction}
+              employeeConfirm={employeeConfirm}
+              onCopyEmployeeWeek={handleCopyEmployeePrevious}
+              onClearEmployeeWeek={(employee) =>
+                setEmployeeConfirm({ userId: employee.id, kind: "clear" })
+              }
+              onConfirmEmployeeWeek={handleEmployeeWeekConfirm}
+              onCancelEmployeeConfirm={() => setEmployeeConfirm(null)}
               onShiftClick={handleShiftClick}
               onAddClick={(userId, date) => setModal({ mode: "create", userId, date })}
               availability={data.availability}
@@ -1539,6 +1780,31 @@ export default function ScheduleGrid() {
                             </button>
                           );
                         })()}
+                        <EmployeeWeekActions
+                          counts={
+                            employeeWeekCounts.get(employee.id) ?? {
+                              total: 0,
+                              draft: 0,
+                              published: 0,
+                            }
+                          }
+                          busy={
+                            employeeAction?.userId === employee.id
+                              ? employeeAction.kind
+                              : null
+                          }
+                          confirm={
+                            employeeConfirm?.userId === employee.id
+                              ? employeeConfirm.kind
+                              : null
+                          }
+                          onCopy={() => handleCopyEmployeePrevious(employee)}
+                          onClear={() =>
+                            setEmployeeConfirm({ userId: employee.id, kind: "clear" })
+                          }
+                          onConfirm={() => handleEmployeeWeekConfirm(employee)}
+                          onCancel={() => setEmployeeConfirm(null)}
+                        />
                       </div>
                     </div>
 
