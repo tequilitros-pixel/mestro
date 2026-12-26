@@ -1,6 +1,6 @@
-// Shell sin conexión de Maestro (v11).
+// Shell sin conexión de Maestro (v12).
 //
-// Dos cachés:
+// Tres cachés:
 // - SHELL: assets estáticos (JS/CSS/imágenes) y la página de aviso. Se
 //   invalida subiendo la versión cuando cambia la interfaz.
 // - PAGES: documentos HTML y payloads RSC SOLO de las rutas que pueden
@@ -9,6 +9,12 @@
 //   refresca en cada visita con conexión y se borra al cerrar sesión o
 //   cuando el servidor manda a /login: en un iPad compartido nadie debe
 //   ver el menú ni los datos de otro trabajador.
+// - IMAGES: fotos de productos del POS (miniaturas locales de
+//   Tequilitros y fotos subidas a Vercel Blob). Su nombre NO cambia con
+//   la versión del shell: las fotos deben sobrevivir a las
+//   actualizaciones de la app para que en un evento sin internet las
+//   bebidas se sigan viendo. Se llena cuando el POS carga el catálogo
+//   con conexión (la pantalla de venta precarga las imágenes).
 //
 // Nunca se cachean respuestas de /api/ ni páginas fuera de la lista de
 // rutas capaces. Sin conexión y sin copia válida, esas rutas muestran
@@ -16,8 +22,9 @@
 // principal. Nada de pantallas en negro, ni siquiera en el arranque en
 // frío.
 const IS_DEVELOPMENT_HOST = ["localhost", "127.0.0.1"].includes(self.location.hostname);
-const SHELL_CACHE = IS_DEVELOPMENT_HOST ? "maestro-shell-dev-v11" : "maestro-shell-v11";
-const PAGES_CACHE = IS_DEVELOPMENT_HOST ? "maestro-pages-dev-v11" : "maestro-pages-v11";
+const SHELL_CACHE = IS_DEVELOPMENT_HOST ? "maestro-shell-dev-v12" : "maestro-shell-v12";
+const PAGES_CACHE = IS_DEVELOPMENT_HOST ? "maestro-pages-dev-v12" : "maestro-pages-v12";
+const IMAGES_CACHE = IS_DEVELOPMENT_HOST ? "maestro-images-dev-v1" : "maestro-images-v1";
 const OFFLINE_NOTICE_URL = "/offline.html";
 const LOGIN_PATH = "/login";
 
@@ -26,6 +33,16 @@ const STATIC_ASSETS = [
   "/icon-192.png",
   "/icon-512.png",
   "/offline.html",
+  // Fotos de los cócteles Tequilitros del POS: se precargan al instalar
+  // el shell para que las bebidas del evento se vean aunque la tableta
+  // nunca haya abierto esa categoría con conexión.
+  "/tequilitros/pos-thumbnails/vampiro.webp",
+  "/tequilitros/pos-thumbnails/cantarito.webp",
+  "/tequilitros/pos-thumbnails/paloma.webp",
+  "/tequilitros/pos-thumbnails/tequimiche.webp",
+  "/tequilitros/pos-thumbnails/tequimora.webp",
+  "/tequilitros/pos-thumbnails/tequimojito.webp",
+  "/tequilitros/pos-thumbnails/tequimango.webp",
 ];
 
 // Rutas que abren en frío sin internet: su documento y su payload RSC se
@@ -80,6 +97,38 @@ function isStaticAsset(url) {
     url.pathname.startsWith("/icons/") ||
     /\.(?:png|jpe?g|webp|svg|woff2)$/.test(url.pathname)
   );
+}
+
+function isImageRequest(request, url) {
+  return (
+    request.destination === "image" ||
+    /\.(?:png|jpe?g|webp|svg)$/.test(url.pathname)
+  );
+}
+
+// Las fotos de producto subidas viven en Vercel Blob (otro origen): el
+// resto de peticiones externas no se tocan, solo las imágenes de ese
+// host se guardan en IMAGES para que el POS las muestre sin internet.
+function isProductPhotoHost(url) {
+  return url.hostname.endsWith(".public.blob.vercel-storage.com");
+}
+
+async function cacheFirstImage(request) {
+  // La búsqueda es global: las miniaturas precargadas al instalar viven
+  // en SHELL y las fotos vistas al navegar se guardan en IMAGES.
+  const cached = await caches.match(request, { ignoreVary: true });
+  if (cached) return cached;
+  const response = await fetch(request);
+  if (response.ok || response.type === "opaque") {
+    try {
+      const cache = await caches.open(IMAGES_CACHE);
+      await cache.put(request, response.clone());
+    } catch {
+      // Respuesta opaca no almacenable en este navegador: se entrega
+      // igual y se volverá a intentar en la siguiente visita con red.
+    }
+  }
+  return response;
 }
 
 async function offlineNotice() {
@@ -192,7 +241,7 @@ self.addEventListener("activate", (event) => {
       caches.keys().then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== SHELL_CACHE && key !== PAGES_CACHE)
+            .filter((key) => key !== SHELL_CACHE && key !== PAGES_CACHE && key !== IMAGES_CACHE)
             .map((key) => caches.delete(key)),
         ),
       ),
@@ -217,7 +266,16 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
+  if (url.pathname.startsWith("/api/")) return;
+
+  if (url.origin !== self.location.origin) {
+    // Único tráfico externo que se atiende: las fotos de producto de
+    // Vercel Blob, para poder mostrarlas en eventos sin internet.
+    if (isProductPhotoHost(url) && isImageRequest(request, url)) {
+      event.respondWith(cacheFirstImage(request));
+    }
+    return;
+  }
 
   if (request.mode === "navigate") {
     event.respondWith(handleNavigation(request, url));
@@ -226,6 +284,11 @@ self.addEventListener("fetch", (event) => {
 
   if (isRscRequest(request, url)) {
     event.respondWith(handleRscRequest(request, url));
+    return;
+  }
+
+  if (isImageRequest(request, url)) {
+    event.respondWith(cacheFirstImage(request));
     return;
   }
 

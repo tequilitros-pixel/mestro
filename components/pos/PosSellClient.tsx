@@ -145,6 +145,39 @@ const formatCurrency = (value: number) =>
     value,
   );
 
+// Precarga las fotos de todos los productos del catálogo recién bajado
+// para que el service worker las deje guardadas en su caché de
+// imágenes. Sin esto, una foto solo se guarda si el cajero abrió esa
+// categoría con conexión; en un evento con mala señal las bebidas a las
+// que nunca se entró se quedan sin imagen aunque el catálogo sí cargó.
+function warmProductImages(categories: Category[]) {
+  if (!navigator.onLine) return;
+  const urls = new Set<string>();
+  for (const category of categories) {
+    for (const product of category.products) {
+      const visual = getCashierProductVisual(category.name, product.name, product.icon);
+      if (visual.type === "image") urls.add(visual.url);
+    }
+  }
+  const queue = [...urls];
+  if (queue.length === 0) return;
+  const loadNext = () => {
+    const url = queue.shift();
+    if (!url) return;
+    const img = new Image();
+    img.onload = loadNext;
+    img.onerror = loadNext;
+    img.src = url;
+  };
+  // Arranque suave con pocas descargas a la vez: calentar el caché no
+  // debe competir con la primera pintura de la cuadrícula de venta.
+  window.setTimeout(() => {
+    loadNext();
+    loadNext();
+    loadNext();
+  }, 1500);
+}
+
 export default function PosSellClient({
   branchOptions,
   canManageCatalog,
@@ -635,6 +668,7 @@ export default function PosSellClient({
         setCategories(data);
         setActiveCategoryId(data[0]?.id ?? null);
         localStorage.setItem("maestro:pos-catalog", JSON.stringify(data));
+        warmProductImages(data);
       })
       .catch((err) => {
         if (cancelled) return;
