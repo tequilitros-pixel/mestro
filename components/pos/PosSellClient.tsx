@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   PlusIcon,
+  DollarIcon,
   XIcon,
   TrashIcon,
   CashRegisterIcon,
@@ -1159,9 +1160,9 @@ export default function PosSellClient({
         <div className={`border-t border-outline-variant ${expanded ? "p-3" : "p-4"}`}>
           <button
             onClick={() => setShowKeypad(true)}
-            className={`flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-outline-variant text-sm font-semibold text-on-surface-variant transition hover:border-primary hover:text-on-surface ${expanded ? "py-2" : "py-3"}`}
+            className={`flex w-full items-center justify-center gap-2 rounded-xl border border-secondary/50 bg-secondary-container text-sm font-semibold text-on-secondary-container shadow-sm transition hover:brightness-125 active:scale-[0.98] ${expanded ? "py-2" : "py-3"}`}
           >
-            <PlusIcon className="h-4 w-4" />
+            <DollarIcon className="h-4 w-4" />
             Cobro personalizado
           </button>
         </div>
