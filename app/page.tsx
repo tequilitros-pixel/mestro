@@ -9,10 +9,7 @@ import {
   isAdminOnlyPath,
 } from "@/lib/permission-modules";
 import { getActiveProcesses } from "@/lib/brain/data/getActiveProcesses";
-import { getRecordingStatus } from "@/lib/brain/getRecordingStatus";
 import { prisma } from "@/lib/prisma";
-import { resolveBottleOrigin } from "@/lib/liquors/bottleOrigin";
-import { addBusinessDays, businessDayStart } from "@/lib/dateTime";
 import {
   type IconProps,
   FactoryIcon,
@@ -22,24 +19,14 @@ import {
   ClockIcon,
   CalendarIcon,
   CashRegisterIcon,
+  ChartBarIcon,
   UsersIcon,
-  AlertIcon,
   InfoIcon,
-  CheckIcon,
-  ChevronRightIcon,
   ArrowUpRightIcon,
   FlameIcon,
 } from "@/components/ui/icons";
 
 const TIME_ZONE = "America/Mexico_City";
-
-type Alert = {
-  icon: ComponentType<IconProps>;
-  iconClass: string;
-  title: string;
-  subtitle: string;
-  href: string;
-};
 
 export default async function HomePage() {
   const user = await getCurrentUser();
@@ -51,9 +38,9 @@ export default async function HomePage() {
   const moduleKeys =
     user.role === "ADMIN" ? [] : await getUserModuleKeys(user.id);
 
-  // La portada es la entrada de todos los roles: cada tarjeta, alerta y
-  // resumen se muestra solo si el usuario tiene acceso a ese módulo,
-  // con la misma regla que usan los layouts de cada módulo.
+  // La portada es la entrada de todos los roles: cada tarjeta se muestra
+  // solo si el usuario tiene acceso a ese módulo, con la misma regla que
+  // usan los layouts de cada módulo.
   const canSeePath = (href: string): boolean => {
     if (user.role === "ADMIN") return true;
     if (isAdminOnlyPath(href)) return false;
@@ -77,11 +64,7 @@ export default async function HomePage() {
       : "Consulta tu horario publicado y tus turnos de trabajo.";
 
   const processes = await getActiveProcesses();
-  const [recordingStatus, expiringBottles, lotsCount] = await Promise.all([
-    getRecordingStatus(processes),
-    getExpiringBottles(),
-    prisma.lot.count(),
-  ]);
+  const lotsCount = await prisma.lot.count();
   const { cookings, millings, fermentations, distillations } = processes;
 
   const now = new Date();
@@ -122,11 +105,62 @@ export default async function HomePage() {
     fermentations.length +
     distillations.length;
 
-  const alerts = buildAlerts(recordingStatus, expiringBottles).filter(
-    (alert) => canSeePath(alert.href),
-  );
-
   const canSeePlantSummary = canSeePath("/plant");
+
+  // Acceso rápido: lo que Adan abre todos los días, directo desde Inicio
+  // sin pasar por el menú lateral. Cada tarjeta usa la misma regla de
+  // visibilidad que el resto de la portada: nadie ve lo que no tiene
+  // asignado. El orden es el pedido: ventas, cortes, nómina, inventario.
+  const quickCards = [
+    canSeePath("/pos/sales") && (
+      <ModuleCard
+        key="quick-sales"
+        icon={ChartBarIcon}
+        eyebrow="Ventas"
+        title="Resumen de ventas"
+        description="Lo vendido por sucursal, corte y evento."
+        href="/pos/sales"
+        status="Disponible"
+        featured
+      />
+    ),
+    canSeePath("/cash-cuts") && (
+      <ModuleCard
+        key="quick-cash-cuts"
+        icon={WalletIcon}
+        eyebrow="Operación Tequilitros"
+        title="Cortes de caja"
+        description="Sucursales, ventas, salidas, sobres y caja fuerte."
+        href="/cash-cuts"
+        status="Disponible"
+        featured
+      />
+    ),
+    canSeePath("/accounting/nomina") && (
+      <ModuleCard
+        key="quick-payroll"
+        icon={UsersIcon}
+        eyebrow="Contabilidad"
+        title="Nómina"
+        description="Semanas, recibos y pagos del personal."
+        href="/accounting/nomina"
+        status="Disponible"
+        featured
+      />
+    ),
+    canSeeInventory && (
+      <ModuleCard
+        key="quick-inventory"
+        icon={PackageIcon}
+        eyebrow="Eventos y sucursales"
+        title="Inventario"
+        description="Productos, paquetes, equipo, eventos y conteos."
+        href="/administration/inventory"
+        status="Disponible"
+        featured
+      />
+    ),
+  ].filter(Boolean);
 
   // Checador y Mi horario están en ALWAYS_AVAILABLE_PATHS: se muestran
   // siempre. El resto depende de los permisos del usuario.
@@ -155,28 +189,6 @@ export default async function HomePage() {
         status="Disponible"
         image="/tequilitros/zarzamora.jpg"
         featured
-      />
-    ),
-    canSeePath("/cash-cuts") && (
-      <ModuleCard
-        key="cash-cuts"
-        icon={WalletIcon}
-        eyebrow="Operación Tequilitros"
-        title="Cortes de caja"
-        description="Sucursales, ventas, salidas, sobres y caja fuerte."
-        href="/cash-cuts"
-        status="Disponible"
-      />
-    ),
-    canSeeInventory && (
-      <ModuleCard
-        key="inventory"
-        icon={PackageIcon}
-        eyebrow="Eventos y sucursales"
-        title="Inventario"
-        description="Productos, paquetes, equipo, eventos y conteos."
-        href="/administration/inventory"
-        status="Disponible"
       />
     ),
     canSeePath("/pospress") && (
@@ -252,7 +264,7 @@ export default async function HomePage() {
             </p>
 
             <p className="mt-1 text-sm text-white/75">
-              ¿Qué necesita atención hoy?
+              Todo tu negocio, a un toque.
             </p>
 
             <p className="mt-3 font-mono text-[11px] uppercase tracking-[0.3em] text-white/60">
@@ -261,62 +273,21 @@ export default async function HomePage() {
           </div>
         </section>
 
-        {/* Alertas de operación */}
-        <section className="mb-8">
-          <div className="surface-sheen overflow-hidden rounded-xl border border-outline-variant bg-surface-container-high/40 backdrop-blur">
-            <div className="flex items-center justify-between border-b border-outline-variant px-4 py-3">
-              <h3 className="font-mono text-xs font-semibold uppercase tracking-widest text-on-surface-variant">
-                Alertas de Operación
-              </h3>
+        {/* Acceso rápido: los módulos de uso diario, sin menú lateral */}
+        {quickCards.length > 0 && (
+          <section className="mb-8">
+            <h3 className="mb-4 font-mono text-xs font-semibold uppercase tracking-widest text-on-surface-variant">
+              Acceso rápido
+            </h3>
 
-              {alerts.length > 0 && (
-                <span className="flex h-2 w-2 rounded-full bg-error" />
-              )}
-            </div>
+            <div className="grid gap-4 sm:grid-cols-2">{quickCards}</div>
+          </section>
+        )}
 
-            <div className="flex flex-col divide-y divide-outline-variant">
-              {alerts.length === 0 ? (
-                <div className="flex items-center gap-3 p-4">
-                  <CheckIcon className="h-5 w-5 shrink-0 text-tertiary-fixed-dim" />
-                  <p className="text-sm font-semibold text-primary">
-                    Todo en orden. Sin pendientes urgentes.
-                  </p>
-                </div>
-              ) : (
-                alerts.map((alert, i) => {
-                  const AlertGlyph = alert.icon;
-                  return (
-                    <Link
-                      key={i}
-                      href={alert.href}
-                      className="flex items-center gap-3 p-4 transition duration-150 ease-out hover:bg-surface-container-high/60"
-                    >
-                      <AlertGlyph
-                        className={`h-5 w-5 shrink-0 ${alert.iconClass}`}
-                      />
-
-                      <div className="flex-grow">
-                        <p className="text-sm font-semibold text-primary">
-                          {alert.title}
-                        </p>
-                        <p className="mt-0.5 font-mono text-[11px] uppercase tracking-wide text-on-surface-variant">
-                          {alert.subtitle}
-                        </p>
-                      </div>
-
-                      <ChevronRightIcon className="h-4 w-4 shrink-0 text-on-surface-variant" />
-                    </Link>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* Módulos principales: solo los que el usuario tiene asignados */}
+        {/* Resto de módulos: solo los que el usuario tiene asignados */}
         {cards.length > 0 ? (
           <section className="mb-8 grid gap-4 sm:grid-cols-2">{cards}</section>
-        ) : (
+        ) : quickCards.length > 0 ? null : (
           <section className="mb-8">
             <div className="surface-sheen flex flex-col items-center rounded-xl border border-outline-variant bg-surface-container-high/40 px-4 py-10 text-center backdrop-blur">
               <InfoIcon className="h-6 w-6 text-on-surface-variant" />
@@ -355,88 +326,6 @@ export default async function HomePage() {
       </div>
     </main>
   );
-}
-
-async function getExpiringBottles() {
-  const now = new Date();
-  const in7Days = businessDayStart(addBusinessDays(now, 7));
-
-  return prisma.liquorBottle.findMany({
-    where: {
-      expirationDate: { not: null, lte: in7Days },
-      status: { in: ["DISPONIBLE", "RESERVADA"] },
-    },
-    orderBy: { expirationDate: "asc" },
-    take: 3,
-    include: {
-      bottling: {
-        include: {
-          batch: {
-            include: { product: true },
-          },
-
-          // El tequila blanco se embotella del granel y no tiene lote:
-          // el nombre a mostrar sale de la materia prima.
-          rawMaterial: true,
-        },
-      },
-    },
-  });
-}
-
-function buildAlerts(
-  recordingStatus: Awaited<ReturnType<typeof getRecordingStatus>>,
-  expiringBottles: Awaited<ReturnType<typeof getExpiringBottles>>,
-): Alert[] {
-  const alerts: Alert[] = [];
-
-  for (const c of recordingStatus.cooking) {
-    if (!c.isOverdue) continue;
-    alerts.push({
-      icon: AlertIcon,
-      iconClass: "text-secondary",
-      title: `${c.label} requiere lectura`,
-      subtitle: "Cocción · Acción requerida",
-      href: "/cooking",
-    });
-  }
-
-  for (const f of recordingStatus.fermentation) {
-    if (!f.isOverdue) continue;
-    alerts.push({
-      icon: AlertIcon,
-      iconClass: "text-secondary",
-      title: `${f.label} requiere lectura`,
-      subtitle: "Fermentación · Acción requerida",
-      href: "/fermentation",
-    });
-  }
-
-  const now = new Date();
-
-  for (const bottle of expiringBottles) {
-    if (!bottle.expirationDate) continue;
-
-    const daysLeft = Math.max(
-      0,
-      Math.ceil(
-        (bottle.expirationDate.getTime() - now.getTime()) /
-          (1000 * 60 * 60 * 24),
-      ),
-    );
-
-    alerts.push({
-      icon: InfoIcon,
-      iconClass: "text-outline",
-      title: `${
-        resolveBottleOrigin(bottle.bottling).productName
-      } vence en ${daysLeft} día${daysLeft === 1 ? "" : "s"}`,
-      subtitle: "Urgencia Media",
-      href: "/liquors/expiration",
-    });
-  }
-
-  return alerts.slice(0, 3);
 }
 
 function ModuleCard({
