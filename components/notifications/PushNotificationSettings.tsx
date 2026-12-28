@@ -1,8 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
+  clearStoredNativePushToken,
+  getPushNotificationsPlugin,
+  getStoredNativePushToken,
+  isNativeCapacitorApp,
+  storeNativePushToken,
+  type NativePushListenerHandle,
+} from "@/lib/notifications/nativePushBridge";
+import {
+  evaluateNativePushSupport,
   evaluatePushSupport,
   urlBase64ToUint8Array,
   type PushUiState,
@@ -19,9 +28,9 @@ const PRIMARY_BUTTON_CLASS =
 const SECONDARY_BUTTON_CLASS =
   "w-full rounded-xl border border-outline-variant bg-surface-dim px-4 py-3 text-sm font-semibold text-on-surface transition duration-150 ease-out hover:bg-surface-container-high active:scale-[0.97] disabled:opacity-60";
 
-// Lee las capacidades reales del navegador/app y la suscripción vigente
-// para decidir qué estado mostrar.
-async function detectPushState(
+// Lee las capacidades reales del navegador y la suscripción vigente
+// para decidir qué estado mostrar (canal Web Push, Etapa 1).
+async function detectWebPushState(
   vapidPublicKey: string | null,
 ): Promise<PushUiState> {
   const hasServiceWorker = "serviceWorker" in navigator;
@@ -54,32 +63,203 @@ async function detectPushState(
   });
 }
 
-// Registro de avisos push reales (Web Push) en este dispositivo: pide el
-// permiso del sistema, suscribe el navegador con la llave pública VAPID
-// y guarda la suscripción en el servidor con la sesión del usuario.
+// Dentro de la app nativa el canal bueno es el de APNs (Etapa 2), no el
+// Web Push del WebView: el estado sale del plugin PushNotifications.
+// Sin plugin (compilación 1.0) se conserva el mensaje de la Etapa 1.
+async function detectNativePushState(): Promise<PushUiState> {
+  const plugin = getPushNotificationsPlugin();
+  if (!plugin) return "native-unsupported";
+
+  try {
+    const permissions = await plugin.checkPermissions();
+    return evaluateNativePushSupport({
+      hasPlugin: true,
+      permission: permissions.receive,
+      hasToken: Boolean(getStoredNativePushToken()),
+    });
+  } catch {
+    return "native-unsupported";
+  }
+}
+
+function detectPushState(
+  vapidPublicKey: string | null,
+): Promise<PushUiState> {
+  return isNativeCapacitorApp()
+    ? detectNativePushState()
+    : detectWebPushState(vapidPublicKey);
+}
+
+// Registro de avisos push reales en este dispositivo. En navegador/PWA
+// es Web Push (permiso del sistema + suscripción VAPID guardada en el
+// servidor); dentro de la app de la tienda es APNs vía el plugin nativo
+// (permiso de iOS + token del aparato guardado en el servidor).
 export function PushNotificationSettings({ vapidPublicKey }: Props) {
   const [state, setState] = useState<PushUiState | "loading">("loading");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const nativeListenersRef = useRef<NativePushListenerHandle[]>([]);
+  const nativeBusyRef = useRef(false);
+
+  async function refresh() {
+    setState(await detectPushState(vapidPublicKey));
+  }
+
+  // Envía al servidor el token que el plugin entrega y lo recuerda
+  // localmente como "este dispositivo ya está registrado".
+  async function submitNativeToken(token: string) {
+    const response = await fetch("/api/push/native/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, platform: "ios" }),
+    });
+    if (!response.ok) throw new Error("native-subscribe-failed");
+    storeNativePushToken(token);
+  }
+
+  // Los listeners del plugin se ponen una sola vez: si iOS rota el
+  // token con la pantalla abierta, el nuevo token se registra solo.
+  async function ensureNativeListeners() {
+    if (nativeListenersRef.current.length > 0) return;
+    const plugin = getPushNotificationsPlugin();
+    if (!plugin) return;
+
+    const registrationHandle = await plugin.addListener(
+      "registration",
+      (token) => {
+        void submitNativeToken(token.value)
+          .then(() => {
+            if (!nativeBusyRef.current) {
+              setFeedback({
+                kind: "ok",
+                text: "Avisos activados en este dispositivo. Envíate un aviso de prueba para comprobar que llega.",
+              });
+            }
+          })
+          .catch(() => {
+            if (!nativeBusyRef.current) {
+              setFeedback({
+                kind: "error",
+                text: "No fue posible registrar este dispositivo en el servidor. Inténtalo de nuevo.",
+              });
+            }
+          })
+          .finally(() => {
+            void refresh();
+          });
+      },
+    );
+    const errorHandle = await plugin.addListener(
+      "registrationError",
+      () => {
+        if (!nativeBusyRef.current) {
+          setFeedback({
+            kind: "error",
+            text: "El sistema no pudo registrar este dispositivo para avisos. Inténtalo de nuevo.",
+          });
+        }
+      },
+    );
+    nativeListenersRef.current = [registrationHandle, errorHandle];
+  }
 
   useEffect(() => {
     let cancelled = false;
     void detectPushState(vapidPublicKey).then((next) => {
       if (!cancelled) setState(next);
     });
+    if (isNativeCapacitorApp()) {
+      void ensureNativeListeners();
+    }
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vapidPublicKey]);
 
-  async function refresh() {
-    setState(await detectPushState(vapidPublicKey));
+  useEffect(() => {
+    const handles = nativeListenersRef.current;
+    return () => {
+      for (const handle of handles) {
+        void handle.remove().catch(() => undefined);
+      }
+    };
+  }, []);
+
+  async function activateNative() {
+    const plugin = getPushNotificationsPlugin();
+    if (!plugin) return;
+    nativeBusyRef.current = true;
+    try {
+      const permissions = await plugin.requestPermissions();
+      if (permissions.receive !== "granted") {
+        setFeedback({
+          kind: "error",
+          text: "No se concedió el permiso de avisos en este dispositivo.",
+        });
+        return;
+      }
+
+      await ensureNativeListeners();
+      await plugin.register();
+      setFeedback({
+        kind: "ok",
+        text: "Avisos activados en este dispositivo. Envíate un aviso de prueba para comprobar que llega.",
+      });
+    } catch {
+      setFeedback({
+        kind: "error",
+        text: "No fue posible activar los avisos en este dispositivo. Inténtalo de nuevo.",
+      });
+    } finally {
+      nativeBusyRef.current = false;
+      await refresh();
+    }
+  }
+
+  async function deactivateNative() {
+    const plugin = getPushNotificationsPlugin();
+    try {
+      const token = getStoredNativePushToken();
+      if (token) {
+        await fetch("/api/push/native/subscribe", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token }),
+        });
+      }
+      clearStoredNativePushToken();
+      if (plugin) {
+        await plugin.removeAllListeners().catch(() => undefined);
+        nativeListenersRef.current = [];
+      }
+      setFeedback({
+        kind: "ok",
+        text: "Avisos desactivados en este dispositivo.",
+      });
+    } catch {
+      setFeedback({
+        kind: "error",
+        text: "No fue posible desactivar los avisos. Inténtalo de nuevo.",
+      });
+    } finally {
+      await refresh();
+    }
   }
 
   async function activate() {
-    if (!vapidPublicKey) return;
     setBusy(true);
     setFeedback(null);
+    if (isNativeCapacitorApp()) {
+      await activateNative();
+      setBusy(false);
+      return;
+    }
+
+    if (!vapidPublicKey) {
+      setBusy(false);
+      return;
+    }
     try {
       const permission = await Notification.requestPermission();
       if (permission !== "granted") {
@@ -124,6 +304,12 @@ export function PushNotificationSettings({ vapidPublicKey }: Props) {
   async function deactivate() {
     setBusy(true);
     setFeedback(null);
+    if (isNativeCapacitorApp()) {
+      await deactivateNative();
+      setBusy(false);
+      return;
+    }
+
     try {
       const registration = await navigator.serviceWorker.getRegistration();
       const subscription = await registration?.pushManager.getSubscription();

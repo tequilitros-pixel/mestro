@@ -4,7 +4,7 @@ import { prisma, rawPrisma } from "@/lib/prisma";
 import { withDatabaseActor } from "@/lib/database-context";
 import {
   configureWebPush,
-  sendPushToSubscriptions,
+  sendPushToAllChannels,
 } from "@/lib/notifications/sendPush";
 import {
   checkStockBajo,
@@ -119,7 +119,9 @@ export async function GET(request: Request) {
         where: { user: { role: { in: rule.recipientRoles }, active: true } },
       });
 
-      const summary = await sendPushToSubscriptions(
+      // Etapa 2: las alertas de las reglas llegan a ambos canales
+      // (navegador/PWA y app nativa) según el dispositivo de cada quien.
+      const summary = await sendPushToAllChannels(
         subscriptions,
         { title: result.title, body: result.body, url: result.url },
         {
