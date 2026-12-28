@@ -38,7 +38,19 @@ export const ROLE_LABELS: Record<PersonnelRole, string> = {
   CONSULTA: "Consulta",
 };
 
-export const ROLES_CON_SUCURSAL: PersonnelRole[] = ["ADMIN", "GERENTE", "ENCARGADO"];
+/**
+ * Roles a los que Personal les asigna sucursales (UserBranch).
+ * OPERATOR va incluido a propósito: los trabajadores de evento son
+ * Operadores y sin sucursal asignada el checador no les ofrece dónde
+ * checar y Nómina no puede registrarles horas manuales (el selector
+ * de sucursal del detalle de nómina sale de UserBranch).
+ */
+export const ROLES_CON_SUCURSAL: PersonnelRole[] = [
+  "ADMIN",
+  "GERENTE",
+  "ENCARGADO",
+  "OPERATOR",
+];
 
 export const ROLE_ICON: Record<PersonnelRole, ComponentType<IconProps>> = {
   ADMIN: CrownIcon,
