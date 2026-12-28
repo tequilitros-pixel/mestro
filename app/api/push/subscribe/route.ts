@@ -36,3 +36,25 @@ export async function POST(request: Request) {
 
   return NextResponse.json({ success: true });
 }
+
+// Baja de la suscripción de ESTE dispositivo para el usuario en sesión:
+// solo borra el registro cuyo endpoint coincida y le pertenezca.
+export async function DELETE(request: Request) {
+  const user = await getCurrentUser();
+
+  if (!user) {
+    return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  }
+
+  const body = plainObject(await request.json().catch(() => null));
+  const endpoint = httpUrl(body?.endpoint);
+  if (!endpoint) {
+    return NextResponse.json({ error: "Suscripción inválida" }, { status: 400 });
+  }
+
+  await prisma.pushSubscription.deleteMany({
+    where: { endpoint, userId: user.id },
+  });
+
+  return NextResponse.json({ success: true });
+}
