@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
-import * as webpush from "web-push";
 
 import { prisma, rawPrisma } from "@/lib/prisma";
 import { withDatabaseActor } from "@/lib/database-context";
+import {
+  configureWebPush,
+  sendPushToSubscriptions,
+} from "@/lib/notifications/sendPush";
 import {
   checkStockBajo,
   checkLicorCaducidad,
@@ -14,30 +17,6 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-function configureWebPush() {
-  const subject = process.env.VAPID_SUBJECT;
-  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-  const privateKey = process.env.VAPID_PRIVATE_KEY;
-
-  if (!subject) {
-    throw new Error("Falta la variable VAPID_SUBJECT");
-  }
-
-  if (!subject.startsWith("mailto:") && !subject.startsWith("https://")) {
-    throw new Error("VAPID_SUBJECT debe comenzar con mailto: o https://");
-  }
-
-  if (!publicKey) {
-    throw new Error("Falta la variable NEXT_PUBLIC_VAPID_PUBLIC_KEY");
-  }
-
-  if (!privateKey) {
-    throw new Error("Falta la variable VAPID_PRIVATE_KEY");
-  }
-
-  webpush.setVapidDetails(subject, publicKey, privateKey);
-}
 
 async function runCheck(
   triggerType: string,
@@ -140,49 +119,19 @@ export async function GET(request: Request) {
         where: { user: { role: { in: rule.recipientRoles }, active: true } },
       });
 
-      const payload = JSON.stringify({
-        title: result.title,
-        body: result.body,
-        url: result.url,
-      });
+      const summary = await sendPushToSubscriptions(
+        subscriptions,
+        { title: result.title, body: result.body, url: result.url },
+        {
+          onError: (info) => {
+            console.error("[PUSH SEND ERROR]", { ruleId: rule.id, ...info });
+          },
+        },
+      );
 
-      for (const subscription of subscriptions) {
-        try {
-          await webpush.sendNotification(
-            {
-              endpoint: subscription.endpoint,
-              keys: { p256dh: subscription.p256dh, auth: subscription.auth },
-            },
-            payload,
-          );
-
-          sent += 1;
-        } catch (error: unknown) {
-          failed += 1;
-
-          const pushError = error as {
-            statusCode?: number;
-            message?: string;
-            body?: string;
-          };
-
-          console.error("[PUSH SEND ERROR]", {
-            ruleId: rule.id,
-            subscriptionId: subscription.id,
-            statusCode: pushError.statusCode,
-            message: pushError.message,
-            body: pushError.body,
-          });
-
-          if (pushError.statusCode === 404 || pushError.statusCode === 410) {
-            await prisma.pushSubscription.delete({
-              where: { id: subscription.id },
-            });
-
-            removed += 1;
-          }
-        }
-      }
+      sent += summary.sent;
+      failed += summary.failed;
+      removed += summary.removed;
 
       await prisma.notificationRule.update({
         where: { id: rule.id },

@@ -1,5 +1,6 @@
 import { getCurrentUser } from "@/lib/auth";
 import { changePasswordAction } from "@/app/actions/changePassword";
+import { PushNotificationSettings } from "@/components/notifications/PushNotificationSettings";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 
@@ -47,6 +48,13 @@ export default async function ProfilePage({
         <p className="text-sm text-on-surface-variant">
           {ROLE_LABELS[user.role] ?? user.role}
         </p>
+      </section>
+
+      <section className="rounded-xl border border-outline-variant bg-surface-container p-6">
+        <h2 className="mb-4 text-xl font-semibold text-primary">Notificaciones</h2>
+        <PushNotificationSettings
+          vapidPublicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? null}
+        />
       </section>
 
       <section className="rounded-xl border border-outline-variant bg-surface-container p-6">
