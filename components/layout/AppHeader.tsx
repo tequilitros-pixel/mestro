@@ -12,6 +12,7 @@ import BackButton from "@/components/layout/BackButton";
 export default function AppHeader({ user }: { user: { name: string; role: string } }) {
   const pathname = usePathname();
   const currentModule = MAIN_MODULES.find((item) => item.module === getCurrentModule(pathname)) ?? MAIN_MODULES[0];
+  const firstName = user.name.trim().split(/\s+/)[0] || "Usuario";
 
   return (
     <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
@@ -21,7 +22,10 @@ export default function AppHeader({ user }: { user: { name: string; role: string
         <p className="truncate text-sm font-semibold text-on-surface sm:text-[15px]">{currentModule.label}</p>
       </div>
       <div className="flex items-center gap-1.5">
-        <Link href="/profile" className="hidden max-w-44 truncate rounded-lg px-2.5 py-2 text-sm font-medium text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface sm:block">{user.name}</Link>
+        <Link href="/profile" aria-label="Mi Perfil" title="Mi Perfil" className="flex shrink-0 items-center gap-2 rounded-lg px-1.5 py-1.5 text-sm font-medium text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface sm:px-2.5 sm:py-2">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/20 text-xs font-bold text-primary">{firstName.charAt(0).toUpperCase()}</span>
+          <span className="hidden max-w-44 truncate sm:inline">{user.name}</span>
+        </Link>
         <form
           action={logoutAction}
           onSubmit={() => {
