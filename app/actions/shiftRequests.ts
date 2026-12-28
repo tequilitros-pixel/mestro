@@ -3,8 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { formatDateOnly, parseDateOnly } from "@/lib/dateOnly";
+import { addDaysToDateOnly, formatDateOnly, mondayOfWeek, parseDateOnly } from "@/lib/dateOnly";
 import { isPayrollDateLocked, PAYROLL_LOCKED_MESSAGE } from "@/lib/payroll/periodLock";
+import {
+  buildShiftDataFromApprovedAdd,
+  publicationStatusForApprovedAdd,
+  validateAddShiftProposal,
+} from "@/lib/schedule/shiftRequestRules";
 
 export type ShiftRequestKind = "CANNOT_WORK" | "CHANGE_TIME" | "SWAP" | "DAY_OFF";
 
@@ -13,7 +18,7 @@ export async function getMyShiftRequests() {
   if (!user) return [];
   return prisma.shiftChangeRequest.findMany({
     where: { requestedById: user.id },
-    include: { shift: { include: { branch: { select: { name: true } } } }, swapTargetUser: { select: { name: true } } },
+    include: { shift: { include: { branch: { select: { name: true } } } }, proposedBranch: { select: { name: true } }, swapTargetUser: { select: { name: true } } },
     orderBy: { createdAt: "desc" },
   });
 }
@@ -60,6 +65,58 @@ export async function createShiftRequestAction(input: { shiftId: string; type: S
   return { success: true };
 }
 
+/** Sucursales activas a las que el trabajador tiene acceso: son las
+ * únicas que puede elegir al solicitar un turno nuevo. */
+export async function getMyShiftRequestBranches() {
+  const user = await getCurrentUser();
+  if (!user) return [];
+  const rows = await prisma.userBranch.findMany({
+    where: { userId: user.id, branch: { active: true } },
+    select: { branch: { select: { id: true, name: true } } },
+    orderBy: { branch: { name: "asc" } },
+  });
+  return rows.map((row: { branch: { id: string; name: string } }) => row.branch);
+}
+
+/**
+ * Solicitar un turno que NO existe (ADD_SHIFT): fecha, sucursal y
+ * horas propuestas con motivo obligatorio. La solicitud queda
+ * PENDIENTE hasta que el ADMIN la revise; al aprobarla se crea el
+ * turno solo (ver reviewShiftRequestAction).
+ */
+export async function createAddShiftRequestAction(input: { date: string; branchId: string; startTime: string; endTime: string; reason: string }) {
+  const user = await getCurrentUser();
+  if (!user) return { error: "No autorizado" };
+  let date: Date;
+  try {
+    date = parseDateOnly(input.date);
+  } catch {
+    return { error: "Indica la fecha, la sucursal y el horario solicitado." };
+  }
+  if (await isPayrollDateLocked(date)) return { error: PAYROLL_LOCKED_MESSAGE };
+  const branchRows = await prisma.userBranch.findMany({
+    where: { userId: user.id, branch: { active: true } },
+    select: { branchId: true },
+  });
+  const pendingDuplicate = await prisma.shiftChangeRequest.findFirst({
+    where: { requestedById: user.id, type: "ADD_SHIFT", status: "PENDING", proposedDate: date, proposedBranchId: input.branchId },
+    select: { id: true },
+  });
+  const validationError = validateAddShiftProposal(
+    { date: input.date, branchId: input.branchId, startTime: input.startTime, endTime: input.endTime, reason: input.reason },
+    { branchIds: branchRows.map((row: { branchId: string }) => row.branchId), hasPendingDuplicate: Boolean(pendingDuplicate) },
+  );
+  if (validationError) return { error: validationError };
+  await prisma.shiftChangeRequest.create({ data: {
+    shiftId: null, requestedById: user.id, type: "ADD_SHIFT", reason: input.reason.trim(),
+    proposedDate: date, proposedBranchId: input.branchId,
+    proposedStartTime: input.startTime, proposedEndTime: input.endTime,
+    swapTargetUserId: null,
+  } });
+  revalidatePath("/timeclock/requests"); revalidatePath("/administration/schedule");
+  return { success: true };
+}
+
 export async function cancelShiftRequestAction(id: string) {
   const user = await getCurrentUser();
   if (!user) return { error: "No autorizado" };
@@ -74,7 +131,7 @@ export async function getShiftRequestsForAdmin() {
   if (!admin || admin.role !== "ADMIN") return [];
   return prisma.shiftChangeRequest.findMany({
     where: { status: "PENDING" },
-    include: { requestedBy: { select: { name: true } }, swapTargetUser: { select: { id: true, name: true } }, shift: { include: { branch: { select: { name: true } } } } },
+    include: { requestedBy: { select: { name: true } }, swapTargetUser: { select: { id: true, name: true } }, shift: { include: { branch: { select: { name: true } } } }, proposedBranch: { select: { name: true } } },
     orderBy: { createdAt: "asc" },
   });
 }
@@ -84,10 +141,43 @@ export async function reviewShiftRequestAction(id: string, approve: boolean, rev
   if (!admin || admin.role !== "ADMIN") return { error: "No tienes permiso" };
   const request = await prisma.shiftChangeRequest.findUnique({ where: { id }, include: { shift: true } });
   if (!request || request.status !== "PENDING") return { error: "La solicitud ya fue revisada." };
-  if (await isPayrollDateLocked(request.shift.date)) return { error: PAYROLL_LOCKED_MESSAGE };
+  // En ADD_SHIFT no hay turno todavía: la fecha relevante es la propuesta.
+  const affectedDate = request.shift?.date ?? request.proposedDate;
+  if (!affectedDate) return { error: "La solicitud está incompleta." };
+  if (await isPayrollDateLocked(affectedDate)) return { error: PAYROLL_LOCKED_MESSAGE };
+  if (approve && request.type === "ADD_SHIFT" && (!request.proposedDate || !request.proposedBranchId || !request.proposedStartTime || !request.proposedEndTime)) {
+    return { error: "La solicitud de turno nuevo está incompleta." };
+  }
   await prisma.$transaction(async (tx) => {
     await tx.shiftChangeRequest.update({ where: { id }, data: { status: approve ? "APPROVED" : "REJECTED", reviewedById: admin.id, reviewedAt: new Date(), reviewNotes: reviewNotes?.trim() || null } });
     if (!approve) return;
+    if (request.type === "ADD_SHIFT") {
+      // El turno nace publicado si esa semana ya está publicada (la
+      // semana completa o los turnos de ese trabajador); si no, nace
+      // en borrador como cualquier turno recién creado en Horario.
+      const monday = mondayOfWeek(formatDateOnly(request.proposedDate!));
+      const weekStart = parseDateOnly(monday);
+      const weekEnd = parseDateOnly(addDaysToDateOnly(monday, 7));
+      const [weekRow, publishedCount] = await Promise.all([
+        tx.scheduleWeek.findUnique({ where: { weekStart }, select: { status: true } }),
+        tx.scheduledShift.count({ where: { userId: request.requestedById, date: { gte: weekStart, lt: weekEnd }, publicationStatus: "PUBLISHED" } }),
+      ]);
+      const publicationStatus = publicationStatusForApprovedAdd({
+        weekStatus: weekRow?.status ?? null,
+        employeeHasPublishedShiftInWeek: publishedCount > 0,
+      });
+      await tx.scheduledShift.create({
+        data: buildShiftDataFromApprovedAdd({
+          requestedById: request.requestedById,
+          proposedDate: request.proposedDate!,
+          proposedBranchId: request.proposedBranchId!,
+          proposedStartTime: request.proposedStartTime!,
+          proposedEndTime: request.proposedEndTime!,
+        }, publicationStatus),
+      });
+      return;
+    }
+    if (!request.shiftId) return;
     if (request.type === "CHANGE_TIME") await tx.scheduledShift.update({ where: { id: request.shiftId }, data: { startTime: request.proposedStartTime, endTime: request.proposedEndTime } });
     if (request.type === "SWAP" && request.swapTargetUserId) await tx.scheduledShift.update({ where: { id: request.shiftId }, data: { userId: request.swapTargetUserId } });
     if (request.type === "CANNOT_WORK" || request.type === "DAY_OFF") await tx.scheduledShift.update({ where: { id: request.shiftId }, data: { type: "DESCANSO", branchId: null, startTime: null, endTime: null, eventId: null } });
