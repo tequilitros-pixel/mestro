@@ -36,6 +36,28 @@ export function evaluatePushSupport(env: PushEnvironment): PushUiState {
   return "inactive";
 }
 
+export type NativePushEnvironment = {
+  /** true cuando el plugin PushNotifications está compilado en la app. */
+  hasPlugin: boolean;
+  /** Valor de `receive` que reporta el plugin: granted/denied/prompt. */
+  permission: string;
+  /** true si este dispositivo ya registró su token en el servidor. */
+  hasToken: boolean;
+};
+
+// Estado de la sección de avisos DENTRO de la app nativa (Etapa 2). Sin
+// plugin (la compilación 1.0 de la tienda) se mantiene el mensaje
+// honesto de la Etapa 1; con plugin, el estado sale del permiso del
+// sistema y de si este aparato ya tiene token registrado.
+export function evaluateNativePushSupport(
+  env: NativePushEnvironment,
+): PushUiState {
+  if (!env.hasPlugin) return "native-unsupported";
+  if (env.permission === "denied") return "denied";
+  if (env.hasToken) return "active";
+  return "inactive";
+}
+
 // pushManager.subscribe pide la llave pública VAPID como bytes, no como
 // el texto base64url en el que se distribuye.
 export function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
