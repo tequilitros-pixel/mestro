@@ -1434,6 +1434,7 @@ model Branch {
   cashSafeEnvelopes             CashSafeEnvelope[]
   scheduledShifts               ScheduledShift[]
   scheduleTemplates             BranchScheduleTemplate[]
+  shiftRequestsProposed         ShiftChangeRequest[] @relation("ShiftRequestProposedBranch")
   geofenceAlerts                GeofenceAlert[]
   posSales                      PosSale[]
   posDiscountRules              PosDiscountRule[]
@@ -2947,6 +2948,11 @@ enum ShiftChangeRequestType {
   CHANGE_TIME
   SWAP
   DAY_OFF
+  /// El trabajador pide un turno que NO existe todavía: la solicitud
+  /// trae fecha y sucursal propuestas (proposedDate/proposedBranchId)
+  /// y no cuelga de ningún ScheduledShift (shiftId nulo). Al aprobarla
+  /// se crea el turno.
+  ADD_SHIFT
 }
 
 enum ShiftChangeRequestStatus {
@@ -2958,11 +2964,17 @@ enum ShiftChangeRequestStatus {
 
 model ShiftChangeRequest {
   id                String                   @id @default(cuid())
-  shiftId           String
+  /// Nulo cuando type = ADD_SHIFT: la solicitud pide crear un turno
+  /// nuevo y todavía no hay ScheduledShift al que colgarla.
+  shiftId           String?
   requestedById     String
   type              ShiftChangeRequestType
   proposedStartTime String?
   proposedEndTime   String?
+  /// Solo ADD_SHIFT: fecha y sucursal del turno pedido. En los demás
+  /// tipos esos datos viven en el turno (shift) referenciado.
+  proposedDate      DateTime?
+  proposedBranchId  String?
   swapTargetUserId  String?
   reason            String
   status            ShiftChangeRequestStatus @default(PENDING)
@@ -2972,14 +2984,16 @@ model ShiftChangeRequest {
   createdAt         DateTime                 @default(now())
   updatedAt         DateTime                 @updatedAt
 
-  shift          ScheduledShift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
-  requestedBy    User           @relation("ShiftRequestOwner", fields: [requestedById], references: [id], onDelete: Cascade)
-  swapTargetUser User?          @relation("ShiftRequestSwapTarget", fields: [swapTargetUserId], references: [id])
-  reviewedBy     User?          @relation("ShiftRequestReviewedBy", fields: [reviewedById], references: [id])
+  shift          ScheduledShift? @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  proposedBranch Branch?         @relation("ShiftRequestProposedBranch", fields: [proposedBranchId], references: [id], onDelete: SetNull)
+  requestedBy    User            @relation("ShiftRequestOwner", fields: [requestedById], references: [id], onDelete: Cascade)
+  swapTargetUser User?           @relation("ShiftRequestSwapTarget", fields: [swapTargetUserId], references: [id])
+  reviewedBy     User?           @relation("ShiftRequestReviewedBy", fields: [reviewedById], references: [id])
 
   @@index([requestedById, status])
   @@index([shiftId, status])
   @@index([status, createdAt])
+  @@index([proposedBranchId])
 }
 
 enum ShiftType {
