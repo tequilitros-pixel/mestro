@@ -62,3 +62,25 @@ export function syncFailureMessage(error: unknown): string {
   if (classifySyncFailure(error) === "network") return NETWORK_FAILURE_MESSAGE;
   return failureMessage(error) || "Error desconocido";
 }
+
+/**
+ * ¿La apertura de un corte que falló en línea debe terminar en la cola
+ * local, como si se hubiera abierto sin conexión?
+ *
+ * El dispositivo puede reportar `navigator.onLine === true` con la red
+ * muerta (WiFi sin internet, señal que no pasa datos): el POST de
+ * apertura se rechaza a nivel red y, sin este respaldo, el trabajador
+ * quedaba en un error sin salida aunque la apertura offline ya existe.
+ * Reencolar es seguro: la operación viaja con el mismo
+ * `clientOperationId` y el servidor deduplica por ese ID, así que si la
+ * petición sí llegó, la sincronización adopta el corte creado en vez de
+ * duplicarlo. Con evento vinculado NO se respalda: esa apertura valida
+ * inventario contra el servidor y debe hacerse en línea.
+ */
+export function shouldQueueCashCutOpenOnFailure(
+  error: unknown,
+  options: { hasEvent: boolean },
+): boolean {
+  if (options.hasEvent) return false;
+  return classifySyncFailure(error) === "network";
+}

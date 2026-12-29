@@ -81,6 +81,7 @@
     <button class="btn" onclick="irAlMenuPrincipal()">Ir al menú principal</button>
     <button class="btn btn-secondary" onclick="window.location.reload()">Reintentar</button>
     <div class="status-hint">Destiladora del Norte · Sistema Operativo</div>
+    <div class="status-hint">¿El dominio principal sigue sin cargar? <a href="https://maestro-destiladora.space/" style="color:#e28735">Prueba el dominio alterno</a></div>
   </main>
   <script>
     function irAlMenuPrincipal() {
@@ -95,6 +96,13 @@
         window.location.href = "https://www.destiladoradelnorte.com/";
       }
     }
+    // Esta página también es la pantalla de error de la app instalada:
+    // ahí no hay barra de navegación ni botón de atrás, así que si el
+    // internet vuelve mientras el aviso está abierto, la app debe
+    // entrar sola al menú en vez de dejar al trabajador atrapado en el
+    // aviso. En el navegador el mismo gesto es inofensivo: el aviso
+    // solo se ve sin conexión.
+    window.addEventListener("online", irAlMenuPrincipal);
   </script>
 </body>
 </html>

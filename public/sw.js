@@ -1,4 +1,4 @@
-// Shell sin conexión de Maestro (v12).
+// Shell sin conexión de Maestro (v13).
 //
 // Tres cachés:
 // - SHELL: assets estáticos (JS/CSS/imágenes) y la página de aviso. Se
@@ -22,8 +22,8 @@
 // principal. Nada de pantallas en negro, ni siquiera en el arranque en
 // frío.
 const IS_DEVELOPMENT_HOST = ["localhost", "127.0.0.1"].includes(self.location.hostname);
-const SHELL_CACHE = IS_DEVELOPMENT_HOST ? "maestro-shell-dev-v12" : "maestro-shell-v12";
-const PAGES_CACHE = IS_DEVELOPMENT_HOST ? "maestro-pages-dev-v12" : "maestro-pages-v12";
+const SHELL_CACHE = IS_DEVELOPMENT_HOST ? "maestro-shell-dev-v13" : "maestro-shell-v13";
+const PAGES_CACHE = IS_DEVELOPMENT_HOST ? "maestro-pages-dev-v13" : "maestro-pages-v13";
 const IMAGES_CACHE = IS_DEVELOPMENT_HOST ? "maestro-images-dev-v1" : "maestro-images-v1";
 const OFFLINE_NOTICE_URL = "/offline.html";
 const LOGIN_PATH = "/login";
@@ -219,12 +219,42 @@ async function warmOfflinePages(urls) {
         const finalUrl = new URL(response.url || url.toString());
         if (!response.ok || finalUrl.pathname !== url.pathname) return;
         await cache.put(documentKey(url), response);
+        await warmRscPayload(cache, url);
       } catch {
         // Sin conexión o ruta no disponible: se reintenta en la
         // siguiente visita con red.
       }
     }),
   );
+}
+
+async function warmRscPayload(cache, url) {
+  // Además del documento se calienta el payload RSC de la ruta: así la
+  // navegación suave (sin recargar la página) desde otra pantalla ya
+  // cacheada — el caso típico es tocar «Abrir corte» desde el punto de
+  // venta — también resuelve sin internet, sin tener que caer a la
+  // navegación completa. Solo se guarda si el servidor responde un
+  // payload RSC de la misma ruta; cualquier otra cosa se descarta y la
+  // navegación conserva su salida de siempre (documento o aviso).
+  try {
+    const response = await fetch(url.toString(), {
+      credentials: "same-origin",
+      headers: { RSC: "1", "Next-Router-State-Tree": "%5B%5D" },
+    });
+    const finalUrl = new URL(response.url || url.toString());
+    const contentType = response.headers.get("content-type") || "";
+    if (
+      !response.ok ||
+      finalUrl.pathname !== url.pathname ||
+      !contentType.includes("text/x-component")
+    ) {
+      return;
+    }
+    await cache.put(rscKey(url), response);
+  } catch {
+    // Sin conexión o ruta no disponible: se reintenta en la siguiente
+    // visita con red.
+  }
 }
 
 self.addEventListener("install", (event) => {

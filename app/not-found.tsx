@@ -25,12 +25,17 @@ export default function NotFound() {
         </p>
 
         <div className="space-y-3">
-          <Link
+          {/* Navegación completa a propósito, no <Link>: si este 404
+              llegó por una navegación suave que falló sin internet, la
+              salida al menú debe ser una carga completa para que el
+              service worker sirva el menú desde la copia local. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- salida de emergencia: la navegación suave es justo lo que puede haber fallado */}
+          <a
             href="/"
             className="inline-block w-full rounded-lg bg-primary px-6 py-3 font-semibold text-on-primary hover:opacity-90 transition"
           >
             Ir al Home
-          </Link>
+          </a>
 
           <button
             onClick={() => window.history.back()}
