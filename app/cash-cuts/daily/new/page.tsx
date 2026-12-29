@@ -7,6 +7,7 @@ import { Card, CardLabel } from "@/components/ui/Card";
 import DenominationWizard from "@/components/cash-cuts/DenominationWizard";
 import type { CashDenominationCount } from "@/lib/cash-cuts/denominations";
 import { enqueueOperation } from "@/lib/offline/queue";
+import { shouldQueueCashCutOpenOnFailure } from "@/lib/offline/failure";
 import { todayDateOnly } from "@/lib/dateOnly";
 import { formatBusinessDate } from "@/lib/dateTime";
 
@@ -55,8 +56,17 @@ export default function NuevoCortePage() {
 
   useEffect(() => {
     const cachedBranches = localStorage.getItem("maestro:cash-cut-branches");
+    let hadCachedBranches = false;
     if (cachedBranches) {
-      window.setTimeout(() => setBranches(JSON.parse(cachedBranches)), 0);
+      try {
+        const parsed = JSON.parse(cachedBranches) as Branch[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          hadCachedBranches = true;
+          window.setTimeout(() => setBranches(parsed), 0);
+        }
+      } catch {
+        // Copia ilegible: se ignora y manda la respuesta del servidor.
+      }
     }
     fetch("/api/branches/accessible")
       .then(async (res) => {
@@ -70,6 +80,10 @@ export default function NuevoCortePage() {
         if (data.length === 1) setBranchId(data[0].id);
       })
       .catch((cause: unknown) => {
+        // Con copia local de sucursales la captura puede seguir sin
+        // conexión: el error solo se muestra si no hay nada con qué
+        // trabajar.
+        if (hadCachedBranches) return;
         setError(cause instanceof Error ? cause.message : "No se pudieron cargar las sucursales.");
       });
 
@@ -98,12 +112,10 @@ export default function NuevoCortePage() {
       startingFundDenominations: breakdown,
       eventId: eventId || undefined,
     };
-    if (!navigator.onLine) {
-      if (eventId) {
-        setError("La apertura vinculada a un evento requiere conexión para validar inventario.");
-        setLoading(false);
-        return;
-      }
+    // Apertura local: el corte nace en el dispositivo con código
+    // PENDIENTE y la operación queda en la cola; al volver el internet
+    // se sincroniza con el mismo clientOperationId.
+    const queueOfflineOpen = async () => {
       const id = operationId;
       const branch = branches.find((item) => item.id === branchId)!;
       await enqueueOperation({ id, kind: "cash-cut.open", payload, createdAt: new Date().toISOString() });
@@ -119,6 +131,14 @@ export default function NuevoCortePage() {
       }));
       localStorage.setItem(`maestro:open-cash-cut:${branchId}`, id);
       router.push(`/cash-cuts/daily/${id}`);
+    };
+    if (!navigator.onLine) {
+      if (eventId) {
+        setError("La apertura vinculada a un evento requiere conexión para validar inventario.");
+        setLoading(false);
+        return;
+      }
+      await queueOfflineOpen();
       return;
     }
     try {
@@ -138,7 +158,17 @@ export default function NuevoCortePage() {
       } else {
         router.push(`/cash-cuts/daily/${cashCut.id}`);
       }
-    } catch {
+    } catch (cause) {
+      // Red muerta aunque el dispositivo se crea en línea (WiFi sin
+      // internet, señal que no pasa datos): la apertura cae a la cola
+      // local en vez de dejar al trabajador en un error sin salida. El
+      // servidor deduplica por clientOperationId si la petición sí
+      // llegó. Con evento vinculado no: esa apertura valida inventario
+      // contra el servidor y se queda como error en línea.
+      if (shouldQueueCashCutOpenOnFailure(cause, { hasEvent: Boolean(eventId) })) {
+        await queueOfflineOpen();
+        return;
+      }
       setError("No se pudo abrir el corte. Revisa tu conexión e inténtalo de nuevo.");
     } finally {
       setLoading(false);

@@ -1,5 +1,5 @@
 /*
- * Puente entre la app y el shell sin conexión de public/sw.js (v11).
+ * Puente entre la app y el shell sin conexión de public/sw.js (v13).
  *
  * El service worker guarda en su caché PAGES los documentos de las
  * rutas que pueden trabajar sin internet. Desde aquí solo se le pide
@@ -12,8 +12,8 @@
  * public/sw.js: si cambia la lista allá, se cambia también aquí.
  */
 
-const PRODUCTION_PAGES_CACHE = "maestro-pages-v11";
-const DEVELOPMENT_PAGES_CACHE = "maestro-pages-dev-v11";
+const PRODUCTION_PAGES_CACHE = "maestro-pages-v13";
+const DEVELOPMENT_PAGES_CACHE = "maestro-pages-dev-v13";
 
 const WARMED_AT_KEY = "maestro:offline-shell-warmed-at";
 const WARM_INTERVAL_MS = 24 * 60 * 60 * 1000;

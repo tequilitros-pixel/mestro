@@ -5,15 +5,15 @@ import test from "node:test";
 import { OFFLINE_CAPABLE_PAGE_URLS } from "../../lib/offline/shellCache";
 
 /*
- * Pruebas del shell sin conexión (public/sw.js v11). El worker se carga
+ * Pruebas del shell sin conexión (public/sw.js v13). El worker se carga
  * en una VM con caches/fetch falsos, siguiendo el patrón de
  * offlineProviderRecovery.test.ts: se despachan eventos install /
  * activate / fetch / message y se observa qué responde y qué cachea.
  */
 
 const ORIGIN = "https://www.destiladoradelnorte.com";
-const PAGES_CACHE = "maestro-pages-v11";
-const SHELL_CACHE = "maestro-shell-v11";
+const PAGES_CACHE = "maestro-pages-v13";
+const SHELL_CACHE = "maestro-shell-v13";
 
 const swSource = readFileSync(
   new URL("../../public/sw.js", import.meta.url),
@@ -134,7 +134,8 @@ class FakeCacheStorage {
 type FetchInput =
   | string
   | { url: string; method?: string; mode?: string; headers?: unknown };
-type FetchImpl = (input: FetchInput) => Promise<FakeResponse>;
+type FetchInit = { headers?: Record<string, string> } | undefined;
+type FetchImpl = (input: FetchInput, init?: FetchInit) => Promise<FakeResponse>;
 
 function headerBag(entries: Record<string, string> = {}) {
   const map = new Map(
@@ -162,14 +163,16 @@ function rscRequest(path: string) {
 }
 
 function onlineFetch(finalUrlOverride?: (url: string) => string): FetchImpl {
-  return async (input) => {
+  return async (input, init) => {
     const url = typeof input === "string" ? input : input.url;
     const parsed = new URL(url);
     const isRsc =
-      typeof input !== "string" &&
-      (input.headers as { get(name: string): string | null } | undefined)?.get(
-        "rsc",
-      ) !== null || parsed.searchParams.has("_rsc");
+      (typeof input !== "string" &&
+        (input.headers as { get(name: string): string | null } | undefined)?.get(
+          "rsc",
+        ) !== null) ||
+      init?.headers?.RSC !== undefined ||
+      parsed.searchParams.has("_rsc");
     return new FakeResponse(`page:${parsed.pathname}`, {
       status: 200,
       url: finalUrlOverride ? finalUrlOverride(url) : url,
@@ -203,7 +206,7 @@ function createWorker(fetchImpl: FetchImpl) {
     self: worker,
     location: worker.location,
     caches: cacheStorage,
-    fetch: (input: FetchInput) => fetchImpl(input),
+    fetch: (input: FetchInput, init?: FetchInit) => fetchImpl(input, init),
     URL,
     Response: FakeResponse,
     console: { error() {}, log() {} },
@@ -456,6 +459,54 @@ test("calentar no guarda respuestas que redirigen a otra ruta", async () => {
   assert.ok(keys.some((key) => key.endsWith("/timeclock")));
 });
 
+test("calentar también guarda el payload RSC: la navegación suave sin internet no cae al aviso", async () => {
+  let impl: FetchImpl = onlineFetch();
+  const worker = createWorker((input, init) => impl(input, init));
+  await worker.install();
+
+  await worker.message({
+    type: "MAESTRO_WARM_OFFLINE_PAGES",
+    urls: ["/cash-cuts/daily/new"],
+  });
+  const keys = await worker.pagesKeys();
+  assert.ok(keys.includes(`${ORIGIN}/cash-cuts/daily/new`));
+  assert.ok(
+    keys.some((key) => key.includes("/cash-cuts/daily/new") && key.includes("__maestro_rsc=1")),
+    "el calentado debió guardar también el payload RSC de la ruta",
+  );
+
+  // Sin internet, tocar «Abrir corte» desde otra pantalla es una
+  // navegación suave: debe resolver con el payload calentado, no con
+  // el aviso ni con una pantalla muerta.
+  impl = offlineFetch;
+  const payload = await worker.fetch(rscRequest("/cash-cuts/daily/new?_rsc=xyz"));
+  assert.equal(payload?.body, "page:/cash-cuts/daily/new");
+});
+
+test("si el payload RSC calentado no es un payload válido, no se guarda", async () => {
+  const htmlOnlyFetch: FetchImpl = async (input) => {
+    const url = typeof input === "string" ? input : input.url;
+    const parsed = new URL(url);
+    return new FakeResponse(`page:${parsed.pathname}`, {
+      status: 200,
+      url,
+      headers: { "content-type": "text/html" },
+    });
+  };
+  const worker = createWorker(htmlOnlyFetch);
+  await worker.install();
+  await worker.message({
+    type: "MAESTRO_WARM_OFFLINE_PAGES",
+    urls: ["/pos"],
+  });
+  const keys = await worker.pagesKeys();
+  assert.ok(keys.includes(`${ORIGIN}/pos`), "el documento sí se calienta");
+  assert.ok(
+    !keys.some((key) => key.includes("__maestro_rsc=1")),
+    "una respuesta HTML no debe guardarse como payload RSC",
+  );
+});
+
 test("las imágenes .jpg del menú se sirven desde el caché de assets sin conexión", async () => {
   let impl: FetchImpl = onlineFetch();
   const worker = createWorker((input) => impl(input));
@@ -496,4 +547,9 @@ test("la página de aviso dice lo que Adan pidió y manda al menú principal", (
   assert.ok(html.includes("Página no disponible sin conexión"));
   assert.ok(html.includes("Ir al menú principal"));
   assert.ok(html.includes("Reintentar"));
+  // La misma página es la pantalla de error de la app instalada, donde
+  // no hay barra de navegación: al volver el internet debe entrar sola
+  // al menú, y ofrece el dominio alterno como segunda salida.
+  assert.ok(html.includes('addEventListener("online"'));
+  assert.ok(html.includes("https://maestro-destiladora.space/"));
 });

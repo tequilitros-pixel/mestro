@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect } from "react";
-import Link from "next/link";
 import { AlertTriangleIcon, RefreshCwIcon } from "@/components/ui/icons";
 
 export default function Error({
@@ -56,24 +55,32 @@ export default function Error({
             Reintentar
           </button>
 
-          <Link
+          {/* Navegación completa a propósito, no <Link>: esta pantalla
+              aparece justo cuando algo de la navegación del lado del
+              cliente falló (p. ej. se fue el internet a media acción), y
+              la salida no puede depender del mismo router. Con carga
+              completa manda el service worker, que sirve el menú desde
+              la copia local o el aviso sin conexión con su propio
+              botón: nunca un callejón sin salida. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- salida de emergencia: la navegación suave es justo lo que falló */}
+          <a
             href="/"
             className="inline-block w-full rounded-lg border border-outline-variant bg-surface-container px-6 py-3 font-semibold text-on-surface hover:bg-surface-container-high transition"
           >
             Ir al Home
-          </Link>
+          </a>
         </div>
 
         <div className="mt-8 pt-8 border-t border-outline-variant">
           <p className="text-xs text-on-surface-variant mb-3">
             ¿Necesitas ayuda?
           </p>
-          <Link
+          <a
             href="/support"
             className="text-sm text-primary hover:underline font-medium"
           >
             Contactar soporte
-          </Link>
+          </a>
         </div>
       </div>
     </main>
