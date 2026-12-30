@@ -19,6 +19,7 @@ const config: CapacitorConfig = {
   },
   ios: {
     contentInset: "automatic",
+    limitsNavigationsToAppBoundDomains: true,
   },
 };
 
