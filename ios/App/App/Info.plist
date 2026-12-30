@@ -80,6 +80,7 @@
 	<array>
 		<string>www.destiladoradelnorte.com</string>
 		<string>maestro-destiladora.space</string>
+		<string>localhost</string>
 	</array>
 </dict>
 </plist>
