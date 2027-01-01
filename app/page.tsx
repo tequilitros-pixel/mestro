@@ -136,14 +136,14 @@ export default async function HomePage() {
         featured
       />
     ),
-    canSeePath("/accounting/nomina") && (
+    canSeePath("/timeclock/payroll") && (
       <ModuleCard
         key="quick-payroll"
         icon={UsersIcon}
         eyebrow="Contabilidad"
         title="Nómina"
         description="Semanas, recibos y pagos del personal."
-        href="/accounting/nomina"
+        href="/timeclock/payroll"
         status="Disponible"
         featured
       />
