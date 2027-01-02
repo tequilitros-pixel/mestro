@@ -72,7 +72,7 @@ export function BranchFinancialDashboard({
               Renta Pagada ({money(metrics.rentCost)})
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-400">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-700">
               <AlertIcon className="h-3 w-3" />
               Renta Pendiente de Registro
             </span>
@@ -176,12 +176,12 @@ export function BranchFinancialDashboard({
               key={`warn-${i}`}
               className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-sm text-on-surface"
             >
-              <span className="mt-0.5 rounded-md bg-amber-500/20 p-1 text-amber-400">
+              <span className="mt-0.5 rounded-md bg-amber-500/20 p-1 text-amber-600">
                 <AlertIcon className="h-4 w-4" />
               </span>
               <div className="flex-1">
                 <div className="flex items-center gap-2">
-                  <span className="font-bold text-amber-400 uppercase text-xs tracking-wider">
+                  <span className="font-bold text-amber-700 uppercase text-xs tracking-wider">
                     Advertencia ({alert.category})
                   </span>
                 </div>
@@ -301,7 +301,7 @@ export function BranchFinancialDashboard({
                         Registrada
                       </span>
                     ) : (
-                      <span className="rounded bg-amber-500/10 px-1.5 py-0.2 text-[10px] text-amber-400 font-semibold">
+                      <span className="rounded bg-amber-500/10 px-1.5 py-0.2 text-[10px] text-amber-700 font-semibold">
                         Pendiente
                       </span>
                     )}
@@ -412,7 +412,7 @@ export function BranchFinancialDashboard({
                 </div>
                 <span
                   className={`font-bold ${
-                    metrics.costVariance > 0 ? "text-amber-400" : "text-emerald-400"
+                    metrics.costVariance > 0 ? "text-amber-700" : "text-emerald-400"
                   }`}
                 >
                   {money(metrics.costVariance)}
@@ -422,10 +422,10 @@ export function BranchFinancialDashboard({
               {metrics.wasteCost > 0 && (
                 <div className="flex items-center justify-between rounded-lg bg-amber-500/10 border border-amber-500/20 p-3 text-sm">
                   <div>
-                    <p className="font-semibold text-amber-400">Merma / Desecho Registrado</p>
+                    <p className="font-semibold text-amber-700">Merma / Desecho Registrado</p>
                     <p className="text-xs text-on-surface-variant">Rotura, caducidad o ajuste</p>
                   </div>
-                  <span className="font-bold text-amber-400">
+                  <span className="font-bold text-amber-700">
                     {money(metrics.wasteCost)}
                   </span>
                 </div>

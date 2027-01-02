@@ -223,7 +223,7 @@ export default async function CountDetailPage({
             <p className="mt-2 text-xs text-on-surface-variant">Sobrantes estimados</p>
             <p className="mt-1 text-lg font-bold text-on-surface">{fmtCurrency(ordinarySurplus)}</p>
             {extraordinaryDifference > 0 && (
-              <p className="mt-2 text-sm font-semibold text-amber-400">
+              <p className="mt-2 text-sm font-semibold text-amber-700">
                 {fmtCurrency(extraordinaryDifference)} en diferencias extraordinarias por revisar
               </p>
             )}

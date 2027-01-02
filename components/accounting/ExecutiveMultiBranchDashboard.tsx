@@ -133,7 +133,7 @@ export function ExecutiveMultiBranchDashboard({
           <div className="mt-1 flex items-center justify-between text-xs text-on-surface-variant">
             <span>{money(consolidated.cogs)}</span>
             {consolidated.wasteCost > 0 && (
-              <span className="text-amber-400 font-medium" title="Merma y desecho registrado">
+              <span className="text-amber-700 font-medium" title="Merma y desecho registrado">
                 Merma: {money(consolidated.wasteCost)}
               </span>
             )}
@@ -217,11 +217,11 @@ export function ExecutiveMultiBranchDashboard({
           <div className="flex flex-col justify-between rounded-xl border border-outline-variant bg-surface-container/70 p-4 transition-all hover:border-outline">
             <div>
               <div className="flex items-center justify-between">
-                <span className="rounded-md bg-amber-500/15 p-2 text-amber-400">
+                <span className="rounded-md bg-amber-500/15 p-2 text-amber-600">
                   <PackageIcon className="h-5 w-5" />
                 </span>
                 {highestCogsBranch && highestCogsBranch.cogsPercent > 35 && (
-                  <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-bold text-amber-400">
+                  <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-bold text-amber-700">
                     Alerta Costo
                   </span>
                 )}
@@ -237,7 +237,7 @@ export function ExecutiveMultiBranchDashboard({
                   <p className="mt-2 text-xs leading-relaxed text-on-surface-variant">
                     COGS del <strong className="text-on-surface">{highestCogsBranch.cogsPercent}%</strong> sobre sus ventas ({money(highestCogsBranch.cogs)}).
                     {highestWasteBranch && highestWasteBranch.wasteCost > 0 && (
-                      <span className="block mt-1 text-amber-400 font-medium">
+                      <span className="block mt-1 text-amber-700 font-medium">
                         Merma registrada: {money(highestWasteBranch.wasteCost)} en {highestWasteBranch.branchName}.
                       </span>
                     )}
@@ -359,7 +359,7 @@ export function ExecutiveMultiBranchDashboard({
                   className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold border ${
                     branchesMissingRent.length === 0
                       ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-                      : "border-amber-500/30 bg-amber-500/10 text-amber-400"
+                      : "border-amber-500/30 bg-amber-500/10 text-amber-700"
                   }`}
                 >
                   {branchesWithRent.length}/{branches.length} Pagadas
@@ -386,7 +386,7 @@ export function ExecutiveMultiBranchDashboard({
                         <CheckIcon className="h-3 w-3" /> {money(b.rentCost)}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 font-semibold text-amber-400">
+                      <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
                         <AlertIcon className="h-3 w-3" /> Pendiente
                       </span>
                     )}
@@ -483,7 +483,7 @@ export function ExecutiveMultiBranchDashboard({
                           b.cogsPercent > 40
                             ? "text-error"
                             : b.cogsPercent > 35
-                            ? "text-amber-400"
+                            ? "text-amber-700"
                             : "text-on-surface-variant"
                         }`}
                       >
@@ -495,7 +495,7 @@ export function ExecutiveMultiBranchDashboard({
                     <td className="px-4 py-3 text-right">
                       <span
                         className={`font-medium ${
-                          b.wasteCost > 0 ? "text-amber-400 font-semibold" : "text-on-surface-variant"
+                          b.wasteCost > 0 ? "text-amber-700 font-semibold" : "text-on-surface-variant"
                         }`}
                       >
                         {money(b.wasteCost)}
@@ -512,7 +512,7 @@ export function ExecutiveMultiBranchDashboard({
                           b.laborCostPercent > 35
                             ? "text-error"
                             : b.laborCostPercent > 30
-                            ? "text-amber-400"
+                            ? "text-amber-700"
                             : "text-on-surface-variant"
                         }`}
                       >
@@ -532,7 +532,7 @@ export function ExecutiveMultiBranchDashboard({
                           </span>
                         </>
                       ) : (
-                        <span className="inline-block rounded bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-400 border border-amber-500/20">
+                        <span className="inline-block rounded bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-700 border border-amber-500/20">
                           Pendiente
                         </span>
                       )}
@@ -577,7 +577,7 @@ export function ExecutiveMultiBranchDashboard({
                         </span>
                       ) : warningAlerts.length > 0 ? (
                         <span
-                          className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-400"
+                          className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-700"
                           title={warningAlerts.map((a) => a.message).join("\n")}
                         >
                           <AlertIcon className="h-3 w-3" />
@@ -610,7 +610,7 @@ export function ExecutiveMultiBranchDashboard({
                     {consolidated.cogsPercent}%
                   </span>
                 </td>
-                <td className="px-4 py-3.5 text-right text-amber-400 font-extrabold text-sm">
+                <td className="px-4 py-3.5 text-right text-amber-700 font-extrabold text-sm">
                   {money(consolidated.wasteCost)}
                 </td>
                 <td className="px-4 py-3.5 text-right">

@@ -206,8 +206,8 @@ function ShiftBlock({
           isDragging ? "opacity-35 scale-[0.98] ring-2 ring-primary" : ""
         } ${
           published
-            ? "border-amber-500/50 bg-amber-500/20 text-amber-100 hover:border-amber-400 shadow-xs"
-            : "border-dashed border-amber-500/40 bg-amber-500/10 text-amber-200/90 hover:border-amber-400"
+            ? "border-amber-500/50 bg-amber-500/20 text-amber-700 hover:border-amber-400 shadow-xs"
+            : "border-dashed border-amber-500/40 bg-amber-500/10 text-amber-700 hover:border-amber-400"
         }`}
         style={{
           borderLeftColor: "#f59e0b",
@@ -215,11 +215,11 @@ function ShiftBlock({
         }}
         title="Día de descanso programado · Arrastra para mover o mantén Alt para duplicar"
       >
-        <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-amber-300">
+        <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-amber-700">
           <span>☕</span>
           <span>Descanso</span>
         </span>
-        <span className="text-[10px] text-amber-400/80 opacity-0 transition group-hover/shift:opacity-100">
+        <span className="text-[10px] text-amber-600/80 opacity-0 transition group-hover/shift:opacity-100">
           •••
         </span>
       </div>

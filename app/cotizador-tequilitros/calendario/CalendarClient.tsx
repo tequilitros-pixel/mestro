@@ -78,7 +78,7 @@ export default function CalendarClient({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-outline-variant pb-4">
         <div>
           <div className="flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/20 text-amber-400">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/20 text-amber-600">
               <CalendarIcon className="h-4 w-4" />
             </span>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-on-surface">
@@ -204,7 +204,7 @@ export default function CalendarClient({
                     </p>
                   )}
                   {dayItem.pendingCount > 0 && (
-                    <p className="font-semibold text-amber-400 truncate">
+                    <p className="font-semibold text-amber-700 truncate">
                       🟡 {dayItem.pendingCount} pendiente{dayItem.pendingCount > 1 ? "s" : ""}
                     </p>
                   )}
@@ -248,7 +248,7 @@ export default function CalendarClient({
                 selectedDay.status === "RED"
                   ? "bg-red-500/15 border-red-500/30 text-red-400"
                   : selectedDay.status === "YELLOW"
-                  ? "bg-amber-500/15 border-amber-500/30 text-amber-400"
+                  ? "bg-amber-500/15 border-amber-500/30 text-amber-700"
                   : "bg-emerald-500/15 border-emerald-500/30 text-emerald-400"
               }`}
             >
@@ -292,7 +292,7 @@ export default function CalendarClient({
                             className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
                               ev.isConfirmed
                                 ? "bg-red-500/20 text-red-400 border border-red-500/30"
-                                : "bg-amber-500/20 text-amber-400 border border-amber-500/30"
+                                : "bg-amber-500/20 text-amber-700 border border-amber-500/30"
                             }`}
                           >
                             {ev.isConfirmed ? "CONFIRMADO" : "PENDIENTE"}

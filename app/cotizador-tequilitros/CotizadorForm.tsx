@@ -319,7 +319,7 @@ export default function CotizadorForm({
                     dateAvailability.status === "RED"
                       ? "bg-red-500/15 border-red-500/30 text-red-400"
                       : dateAvailability.status === "YELLOW"
-                      ? "bg-amber-500/15 border-amber-500/30 text-amber-400"
+                      ? "bg-amber-500/15 border-amber-500/30 text-amber-700"
                       : "bg-emerald-500/15 border-emerald-500/30 text-emerald-400"
                   }`}
                 >
@@ -470,7 +470,7 @@ export default function CotizadorForm({
             </div>
 
             {minimumApplied && (
-              <p className="text-[11px] font-semibold text-amber-400">
+              <p className="text-[11px] font-semibold text-amber-700">
                 Se aplica el mínimo de 40 personas de Barra Libre: la cotización cobra {billedGuests} personas.
               </p>
             )}
@@ -610,7 +610,7 @@ export default function CotizadorForm({
 
                 {/* Producto a Consumo */}
                 <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 space-y-1.5">
-                  <div className="flex justify-between gap-3 text-xs font-bold text-amber-400">
+                  <div className="flex justify-between gap-3 text-xs font-bold text-amber-700">
                     <span>🍸 Producto Consumido:</span>
                     <span>A liquidar en evento</span>
                   </div>

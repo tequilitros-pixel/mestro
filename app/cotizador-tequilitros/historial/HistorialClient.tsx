@@ -143,7 +143,7 @@ export default function HistorialClient({
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <CrownIcon className="h-4 w-4 text-amber-400" />
+            <CrownIcon className="h-4 w-4 text-amber-600" />
             <h2 className="text-sm font-bold uppercase tracking-wider text-on-surface">
               Métricas y Ranking de Cotizaciones por Empleado
             </h2>
@@ -180,7 +180,7 @@ export default function HistorialClient({
                       </p>
                     </div>
                     {isFirst && (
-                      <span className="rounded-full bg-amber-500/20 p-1.5 text-amber-400">
+                      <span className="rounded-full bg-amber-500/20 p-1.5 text-amber-600">
                         <CrownIcon className="h-4 w-4" />
                       </span>
                     )}
@@ -340,7 +340,7 @@ export default function HistorialClient({
                           className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
                             q.isConfirmed
                               ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-                              : "bg-amber-500/20 text-amber-400 border border-amber-500/30"
+                              : "bg-amber-500/20 text-amber-700 border border-amber-500/30"
                           }`}
                         >
                           {q.isConfirmed ? "CONFIRMADO" : "PENDIENTE"}
@@ -412,7 +412,7 @@ export default function HistorialClient({
               <p className="text-xs text-on-surface-variant mt-1">
                 Cliente: <strong>{depositModalQuote.clientName}</strong> · Folio: {depositModalQuote.code}
               </p>
-              <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-300">
+              <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-700">
                 Confirma este paso solo después de verificar el pago. Este registro reserva la fecha, pero no crea un movimiento de caja o contabilidad.
               </p>
             </div>
