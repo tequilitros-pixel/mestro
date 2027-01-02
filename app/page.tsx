@@ -235,12 +235,12 @@ export default async function HomePage() {
   ].filter(Boolean);
 
   return (
-    <main className="min-h-screen bg-background p-4 text-on-surface sm:p-6 lg:p-8">
+    <main className="min-h-screen overflow-x-clip bg-background p-4 text-on-surface sm:p-6 lg:p-8">
       <div className="mx-auto flex max-w-6xl flex-col">
         {/* Portada: la fotografía se presenta en una tarjeta clara con
             marco fino; el velo oscuro sobre la foto solo da contraste
             al texto blanco, como en las tarjetas editoriales de Apple. */}
-        <section className="relative mb-8 overflow-hidden rounded-[1.75rem] border border-outline-variant bg-surface shadow-[0_2px_16px_rgb(0_0_0/0.06)]">
+        <section className="relative mb-6 overflow-hidden rounded-[1.75rem] border border-outline-variant bg-surface shadow-[0_2px_16px_rgb(0_0_0/0.06)]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="/images/el-colotlense-hero.jpg"
@@ -251,17 +251,21 @@ export default async function HomePage() {
           {/* Luz tenue en el borde superior del marco */}
           <div className="pointer-events-none absolute inset-0 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.25)]" />
 
-          {/* La foto del hero es vertical (1200×1800): en móvil la banda
-              va más alta para que la botella se vea casi completa en vez
-              de una franja con zoom; en sm+ se conserva la banda ancha. */}
-          <div className="relative flex min-h-[470px] flex-col items-center justify-end px-4 pb-8 pt-14 text-center sm:min-h-[360px] sm:px-6">
-            <p className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.35em] text-white/85">
-              <span className="h-px w-8 bg-gradient-to-r from-transparent to-white/50 sm:w-12" />
-              Destiladora del Norte
-              <span className="h-px w-8 bg-gradient-to-l from-transparent to-white/50 sm:w-12" />
+          {/* La foto del hero es vertical (1200×1800) y se presenta como
+              banda compacta: object-cover la recorta a una franja elegante
+              en todos los tamaños, sin comerse media pantalla en el móvil.
+              Cada línea de texto lleva max-w-full y tracking reducido en
+              móvil: en la columna flex centrada, un renglón más ancho que
+              la caja desborda hacia ambos lados y el overflow-hidden de
+              la sección lo recortaba (se perdía la «D» del título). */}
+          <div className="relative flex min-h-[320px] w-full flex-col items-center justify-end px-4 pb-6 pt-10 text-center sm:min-h-[340px] sm:px-6 lg:min-h-[360px]">
+            <p className="flex max-w-full items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.22em] text-white/85 sm:gap-3 sm:text-[11px] sm:tracking-[0.35em]">
+              <span className="h-px w-6 shrink-0 bg-gradient-to-r from-transparent to-white/50 sm:w-12" />
+              <span className="min-w-0">Destiladora del Norte</span>
+              <span className="h-px w-6 shrink-0 bg-gradient-to-l from-transparent to-white/50 sm:w-12" />
             </p>
 
-            <h1 className="mt-3 text-4xl font-bold tracking-tight text-white drop-shadow-[0_2px_14px_rgba(0,0,0,0.45)] sm:text-5xl">
+            <h1 className="mt-3 max-w-full text-balance text-3xl font-bold tracking-tight text-white drop-shadow-[0_2px_14px_rgba(0,0,0,0.45)] sm:text-5xl">
               Destiladora del Norte
             </h1>
 
@@ -279,7 +283,7 @@ export default async function HomePage() {
               Todo tu negocio, a un toque.
             </p>
 
-            <p className="mt-3 text-[11px] font-medium uppercase tracking-[0.3em] text-white/60">
+            <p className="mt-3 max-w-full text-[10px] font-medium uppercase tracking-[0.18em] text-white/60 sm:text-[11px] sm:tracking-[0.3em]">
               {currentDate} · {currentTime}
             </p>
           </div>
@@ -288,7 +292,7 @@ export default async function HomePage() {
         {/* Acceso rápido: los módulos de uso diario, sin menú lateral */}
         {quickCards.length > 0 && (
           <section className="mb-8">
-            <h3 className="mb-4 text-[13px] font-semibold uppercase tracking-wide text-on-surface-variant">
+            <h3 className="mb-3 text-[13px] font-semibold uppercase tracking-wide text-on-surface-variant">
               Acceso rápido
             </h3>
 
@@ -300,7 +304,10 @@ export default async function HomePage() {
 
         {/* Resto de módulos: solo los que el usuario tiene asignados */}
         {cards.length > 0 ? (
-          <section className="mb-8 grid gap-4 sm:grid-cols-2">{cards}</section>
+          // grid-cols-1 explícito: sin plantilla en móvil, la columna
+          // implícita se dimensionaba al max-content de la tarjeta más
+          // ancha (descripciones sin envolver) y desbordaba la caja.
+          <section className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2">{cards}</section>
         ) : quickCards.length > 0 ? null : (
           <section className="mb-8">
             <div className="surface-sheen flex flex-col items-center rounded-[1.25rem] border border-outline-variant bg-surface-container px-4 py-10 text-center shadow-[0_1px_3px_rgb(0_0_0/0.05)]">
@@ -373,9 +380,9 @@ function ModuleCard({
     return (
       <Link
         href={href}
-        className="surface-sheen group relative flex min-h-[156px] flex-col items-center overflow-hidden rounded-[1.25rem] border border-outline-variant bg-surface-container px-3 py-5 text-center shadow-[0_1px_3px_rgb(0_0_0/0.05)] transition duration-200 ease-out hover:-translate-y-0.5 hover:border-outline sm:px-4"
+        className="surface-sheen group relative flex min-h-[132px] flex-col items-center overflow-hidden rounded-[1.25rem] border border-outline-variant bg-surface-container px-3 py-4 text-center shadow-[0_1px_3px_rgb(0_0_0/0.05)] transition duration-200 ease-out hover:-translate-y-0.5 hover:border-outline sm:px-4"
       >
-        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-container-high ring-1 ring-outline-variant">
+        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-surface-container-high ring-1 ring-outline-variant">
           <Icon className="h-5 w-5 text-on-surface" />
         </span>
 
@@ -391,7 +398,7 @@ function ModuleCard({
           {description}
         </p>
 
-        <span className="mt-3 rounded-full border border-outline-variant bg-surface-container-high px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-on-surface-variant">
+        <span className="mt-2.5 rounded-full border border-outline-variant bg-surface-container-high px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-on-surface-variant">
           {status}
         </span>
       </Link>
@@ -402,11 +409,11 @@ function ModuleCard({
     <Link
       href={href}
       className={`surface-sheen group relative flex flex-col overflow-hidden rounded-[1.25rem] border border-outline-variant bg-surface-container shadow-[0_1px_3px_rgb(0_0_0/0.05)] transition duration-200 ease-out hover:-translate-y-0.5 hover:border-outline ${
-        featured ? "min-h-[200px] sm:col-span-1" : "min-h-[160px]"
+        featured ? "min-h-[184px] sm:col-span-1" : "min-h-[148px]"
       }`}
     >
       {(image || imageNode) && (
-        <div className="relative h-36 w-full shrink-0 overflow-hidden sm:h-44">
+        <div className="relative h-32 w-full shrink-0 overflow-hidden sm:h-40">
           {image ? (
             <>
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -423,7 +430,7 @@ function ModuleCard({
         </div>
       )}
 
-      <div className="relative flex flex-1 flex-col justify-end p-6">
+      <div className="relative flex flex-1 flex-col justify-end p-5">
         <ArrowUpRightIcon className="absolute right-5 top-5 h-6 w-6 text-outline/50 transition-colors group-hover:text-on-surface-variant" />
 
         <div className="flex items-center gap-2.5">
@@ -435,7 +442,7 @@ function ModuleCard({
           </span>
         </div>
 
-        <h2 className="mt-2.5 text-xl font-bold text-on-surface sm:text-2xl">
+        <h2 className="mt-2.5 text-lg font-bold text-on-surface sm:text-xl">
           {title}
         </h2>
 
@@ -459,7 +466,7 @@ function PlantStat({
   label: string;
 }) {
   return (
-    <div className="flex flex-col items-center rounded-2xl border border-outline-variant bg-surface-container p-4 text-center shadow-[0_1px_3px_rgb(0_0_0/0.05)]">
+    <div className="flex flex-col items-center rounded-2xl border border-outline-variant bg-surface-container px-2 py-4 text-center shadow-[0_1px_3px_rgb(0_0_0/0.05)]">
       <span className="mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-surface-container-high ring-1 ring-outline-variant">
         <Icon className="h-4 w-4 text-on-surface" />
       </span>
