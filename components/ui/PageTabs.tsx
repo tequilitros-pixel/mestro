@@ -28,7 +28,7 @@ export default function PageTabs({
 
   return (
     <div className="space-y-4">
-      <div className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-outline-variant bg-surface-container p-1" role="tablist">
+      <div className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-outline-variant bg-surface-container-high p-1" role="tablist">
         {tabs.map((t) => (
           <button
             key={t.key}
@@ -37,8 +37,8 @@ export default function PageTabs({
             aria-selected={active === t.key}
             className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 py-1 text-[13px] font-semibold transition-colors duration-150 sm:px-3 ${tabs.length <= 4 ? "flex-1 justify-center" : ""} ${
               active === t.key
-                ? "bg-primary text-on-primary shadow"
-                : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+                ? "bg-surface shadow"
+                : "text-on-surface-variant hover:bg-surface-container-highest/60 hover:text-on-surface"
             }`}
           >
             {t.icon && <AppIconBadge>{t.icon}</AppIconBadge>}

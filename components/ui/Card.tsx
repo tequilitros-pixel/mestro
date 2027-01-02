@@ -14,10 +14,10 @@ const SIZE_CLASSES = {
 export function Card({ highlight = false, size = "standard", className = "", children, ...props }: CardProps) {
   return (
     <div
-      className={`surface-sheen rounded-xl border transition-colors duration-150 ${SIZE_CLASSES[size]} ${
+      className={`surface-sheen rounded-2xl border shadow-[0_1px_3px_rgb(0_0_0/0.05)] transition-colors duration-150 ${SIZE_CLASSES[size]} ${
         highlight
-          ? "bg-primary/[0.06] border-primary/25"
-          : "bg-surface-container/60 border-outline-variant"
+          ? "bg-primary/[0.04] border-primary/20"
+          : "bg-surface-container border-outline-variant"
       } ${className}`}
       {...props}
     >

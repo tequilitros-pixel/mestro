@@ -191,7 +191,7 @@ export default function NavigationPanel({
             role="dialog"
             aria-modal="true"
             aria-label="Menú de navegación"
-            className="module-drawer relative z-10 flex h-full w-[min(19rem,calc(100vw-2.5rem))] flex-col border-r border-outline-variant bg-surface-container-low p-3 shadow-2xl"
+            className="module-drawer relative z-10 flex h-full w-[min(19rem,calc(100vw-2.5rem))] flex-col border-r border-outline-variant bg-surface-container-low p-3 shadow-[0_8px_32px_rgb(0_0_0/0.18)]"
           >
             <div className="mb-3 flex items-center justify-between px-1">
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-on-surface-variant">
@@ -358,7 +358,7 @@ function ModuleBlock({
               className="fixed inset-0 z-30 cursor-default"
               onClick={onToggleFlyout}
             />
-            <div className="absolute left-full top-0 z-40 ml-2 w-60 rounded-xl border border-outline-variant bg-surface-container-low p-2 shadow-2xl">
+            <div className="absolute left-full top-0 z-40 ml-2 w-60 rounded-xl border border-outline-variant bg-surface-container-low p-2 shadow-[0_8px_32px_rgb(0_0_0/0.14)]">
               <Link
                 href={destination}
                 onClick={onNavigate}
