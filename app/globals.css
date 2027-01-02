@@ -1,22 +1,25 @@
 @import "tailwindcss";
 
 /* =========================================================
-   SISTEMA DE DISEÑO — definido en Stitch (Material 3)
-   MAESTRO es una app siempre oscura, sin modo claro.
+   SISTEMA DE DISEÑO — blanco y negro tipo Apple (Fase A)
+   MAESTRO es una app clara: fondos blancos y gris #f5f5f7,
+   texto casi negro, bordes finos (hairline) y sombras apenas
+   visibles. Los colores semánticos (éxito, error) se conservan
+   solo donde comunican estado, en tonos Apple.
    ========================================================= */
 
 :root {
-  --background: #0a0a0a;
-  --foreground: #f5f5f7;
-  --focus-ring: #f5f5f7;
+  --background: #f5f5f7;
+  --foreground: #1d1d1f;
+  --focus-ring: #0071e3;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 20px;
   --space-6: 24px;
-  --radius-card: 12px;
-  --radius-control: 8px;
+  --radius-card: 16px;
+  --radius-control: 10px;
   --control-sm: 32px;
   --control-md: 36px;
 }
@@ -27,64 +30,66 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
 
-  /* Superficies — negro profundo y neutro ("negro brillante"),
-     en vez del gris cálido anterior. La escala sube en pasos
-     pequeños para que la elevación se note por el brillo del
-     borde, no por saltos grandes de gris. */
-  --color-surface: #111111;
-  --color-surface-dim: #0a0a0a;
-  --color-surface-bright: #2c2c2e;
-  --color-surface-container-lowest: #0a0a0a;
-  --color-surface-container-low: #111111;
-  --color-surface-container: #171717;
-  --color-surface-container-high: #202020;
-  --color-surface-container-highest: #262626;
-  --color-surface-variant: #2c2c2e;
-  --color-on-surface: #f5f5f7;
-  --color-on-surface-variant: #a1a1a6;
-  --color-on-background: #f5f5f7;
-  --color-inverse-surface: #f5f5f7;
-  --color-inverse-on-surface: #1c1c1e;
-  --color-surface-tint: #f5f5f7;
-  --color-outline: #a1a1a6;
-  --color-outline-variant: #38383a;
+  /* Superficies — blanco y grises claros de Apple. La elevación
+     se nota por el borde hairline y una sombra muy tenue, no
+     por saltos de gris: el fondo es #f5f5f7 y las tarjetas son
+     blancas. */
+  --color-surface: #ffffff;
+  --color-surface-dim: #f5f5f7;
+  --color-surface-bright: #ffffff;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-low: #fbfbfd;
+  --color-surface-container: #ffffff;
+  --color-surface-container-high: #f5f5f7;
+  --color-surface-container-highest: #e8e8ed;
+  --color-surface-variant: #e8e8ed;
+  --color-on-surface: #1d1d1f;
+  --color-on-surface-variant: #6e6e73;
+  --color-on-background: #1d1d1f;
+  --color-inverse-surface: #1d1d1f;
+  --color-inverse-on-surface: #f5f5f7;
+  --color-surface-tint: #1d1d1f;
+  --color-outline: #86868b;
+  --color-outline-variant: #d2d2d7;
 
-  /* Primario */
-  --color-primary: #ffffff;
-  --color-on-primary: #111111;
-  --color-primary-container: #262626;
-  --color-on-primary-container: #f5f5f7;
-  --color-primary-fixed: #ffffff;
-  --color-primary-fixed-dim: #e5e5e7;
-  --color-on-primary-fixed: #111111;
+  /* Primario — negro Apple: el botón principal es negro con
+     texto blanco. */
+  --color-primary: #1d1d1f;
+  --color-on-primary: #ffffff;
+  --color-primary-container: #e8e8ed;
+  --color-on-primary-container: #1d1d1f;
+  --color-primary-fixed: #1d1d1f;
+  --color-primary-fixed-dim: #424245;
+  --color-on-primary-fixed: #ffffff;
   --color-on-primary-fixed-variant: #6e6e73;
-  --color-inverse-primary: #111111;
+  --color-inverse-primary: #f5f5f7;
 
-  /* Secundario (acento cobre/ámbar de marca) */
-  --color-secondary: #ff9f0a;
-  --color-on-secondary: #2b1800;
-  --color-secondary-container: #513200;
-  --color-on-secondary-container: #ffd69a;
-  --color-secondary-fixed: #ffd69a;
-  --color-secondary-fixed-dim: #ff9f0a;
-  --color-on-secondary-fixed: #301d00;
-  --color-on-secondary-fixed-variant: #785000;
+  /* Secundario — gris neutro (rellenos suaves y estados
+     secundarios; ya no es acento de color). */
+  --color-secondary: #6e6e73;
+  --color-on-secondary: #ffffff;
+  --color-secondary-container: #e8e8ed;
+  --color-on-secondary-container: #424245;
+  --color-secondary-fixed: #e8e8ed;
+  --color-secondary-fixed-dim: #d2d2d7;
+  --color-on-secondary-fixed: #1d1d1f;
+  --color-on-secondary-fixed-variant: #6e6e73;
 
-  /* Terciario (verde de éxito/confirmación) */
-  --color-tertiary: #30d158;
-  --color-on-tertiary: #003919;
-  --color-tertiary-container: #143d21;
-  --color-on-tertiary-container: #007439;
-  --color-tertiary-fixed: #30d158;
-  --color-tertiary-fixed-dim: #30d158;
-  --color-on-tertiary-fixed: #00210c;
-  --color-on-tertiary-fixed-variant: #005227;
+  /* Terciario (verde de éxito/confirmación, tono Apple) */
+  --color-tertiary: #34c759;
+  --color-on-tertiary: #ffffff;
+  --color-tertiary-container: #e5f6ea;
+  --color-on-tertiary-container: #248a3d;
+  --color-tertiary-fixed: #34c759;
+  --color-tertiary-fixed-dim: #248a3d;
+  --color-on-tertiary-fixed: #ffffff;
+  --color-on-tertiary-fixed-variant: #248a3d;
 
-  /* Error */
-  --color-error: #ff453a;
-  --color-on-error: #3a0805;
-  --color-error-container: #54100d;
-  --color-on-error-container: #ffd7d4;
+  /* Error (rojo Apple) */
+  --color-error: #ff3b30;
+  --color-on-error: #ffffff;
+  --color-error-container: #feeceb;
+  --color-on-error-container: #d70015;
 
   /* Tipografía con escala propia */
   --text-body-md: 16px;
@@ -222,9 +227,9 @@ body {
 
 /*
  * Brillo sutil en el borde superior de superficies elevadas
- * (tarjetas, paneles). Es el acabado "negro brillante": una línea
- * de luz muy tenue, no color, la que le da profundidad a la
- * superficie oscura.
+ * (tarjetas, paneles). En el lenguaje claro es apenas un velo
+ * blanco: sobre superficies blancas es invisible y solo aporta
+ * un toque de luz sobre superficies con color o fotografía.
  */
 .surface-sheen {
   position: relative;
@@ -235,7 +240,7 @@ body {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: rgb(255 255 255 / 0.015);
+  background: rgb(255 255 255 / 0.25);
   pointer-events: none;
 }
 

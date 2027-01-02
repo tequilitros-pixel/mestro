@@ -19,7 +19,7 @@ export default function MaestroCard({
   href = "/plant",
 }: MaestroCardProps) {
   return (
-    <section className="surface-sheen rounded-xl border border-outline-variant bg-surface-container p-8 shadow-xl">
+    <section className="surface-sheen rounded-2xl border border-outline-variant bg-surface-container p-8 shadow-[0_2px_12px_rgb(0_0_0/0.06)]">
       <div className="flex items-center gap-4">
         <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-primary text-on-primary">
           <BrainIcon className="h-7 w-7" />
