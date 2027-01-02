@@ -42,12 +42,12 @@ const field = "w-full rounded-lg border border-outline-variant bg-surface px-3 p
 const primary = "inline-flex min-h-9 items-center justify-center rounded-lg bg-primary px-3 py-2 text-sm font-bold text-on-primary transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40";
 const secondary = "inline-flex min-h-9 items-center justify-center rounded-lg border border-outline-variant bg-surface px-3 py-2 text-sm font-semibold transition hover:bg-surface-container";
 const branchTones = [
-  "border-sky-400/60 bg-sky-50 text-sky-950 dark:bg-sky-950/45 dark:text-sky-100",
-  "border-violet-400/60 bg-violet-50 text-violet-950 dark:bg-violet-950/45 dark:text-violet-100",
-  "border-emerald-400/60 bg-emerald-50 text-emerald-950 dark:bg-emerald-950/45 dark:text-emerald-100",
-  "border-orange-400/60 bg-orange-50 text-orange-950 dark:bg-orange-950/45 dark:text-orange-100",
-  "border-rose-400/60 bg-rose-50 text-rose-950 dark:bg-rose-950/45 dark:text-rose-100",
-  "border-cyan-400/60 bg-cyan-50 text-cyan-950 dark:bg-cyan-950/45 dark:text-cyan-100",
+  "border-sky-400/60 bg-sky-50 text-sky-950",
+  "border-violet-400/60 bg-violet-50 text-violet-950",
+  "border-emerald-400/60 bg-emerald-50 text-emerald-950",
+  "border-orange-400/60 bg-orange-50 text-orange-950",
+  "border-rose-400/60 bg-rose-50 text-rose-950",
+  "border-cyan-400/60 bg-cyan-50 text-cyan-950",
 ];
 
 function addDays(value: string, days: number) { const date = new Date(`${value}T00:00:00Z`); date.setUTCDate(date.getUTCDate() + days); return date.toISOString().slice(0, 10); }
@@ -135,7 +135,7 @@ export function ScheduleExperience({ model }: { model: ScheduleViewModel }) {
         {visibleEmployments.filter((employee) => !visibleShifts.some((shift) => shift.date === selectedDay && shift.employmentId === employee.id)).map((employee) => <article key={employee.id} className="flex items-center gap-3 rounded-xl border border-outline-variant bg-surface p-3"><Avatar name={employee.name} /><div className="min-w-0 flex-1"><strong className="truncate text-sm">{employee.name}</strong><p className="text-xs text-on-surface-variant">Sin turno · {employee.hours.toFixed(1)} h semana</p></div><button className={secondary} onClick={() => openNew(employee.id, selectedDay)}>+ Agregar</button></article>)}
       </div>
 
-      {unassignedShifts.length > 0 && <details className="mx-2 rounded-xl border border-amber-400/50 bg-amber-50/60 p-3 dark:bg-amber-950/20 lg:mx-4"><summary className="cursor-pointer text-sm font-bold">{unassignedShifts.length} turnos sin empleado</summary><div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{unassignedShifts.map((shift) => <ShiftCard key={shift.id} shift={shift} branches={model.branches} onEdit={openEdit} />)}</div></details>}
+      {unassignedShifts.length > 0 && <details className="mx-2 rounded-xl border border-amber-400/50 bg-amber-50/60 p-3 lg:mx-4"><summary className="cursor-pointer text-sm font-bold">{unassignedShifts.length} turnos sin empleado</summary><div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{unassignedShifts.map((shift) => <ShiftCard key={shift.id} shift={shift} branches={model.branches} onEdit={openEdit} />)}</div></details>}
 
       <footer className="sticky bottom-0 z-20 mx-2 flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-outline-variant bg-surface/95 px-4 py-2 text-xs shadow-lg backdrop-blur lg:mx-4"><strong>{visibleEmployments.length} empleados</strong><span>{visibleShifts.length} turnos</span><span>{totalHours.toFixed(1)} h programadas</span>{withoutBranch.length > 0 && <Link href="/administration/workforce" className="ml-auto font-bold text-primary">{withoutBranch.length} sin sucursal · Asignar</Link>}</footer>
       <details className="mx-2 rounded-xl border border-outline-variant bg-surface lg:mx-4"><summary className="cursor-pointer px-4 py-2 text-xs font-bold">Cobertura del equipo</summary><Coverage model={model} target={target} /></details>
@@ -158,7 +158,7 @@ function EmployeeRow({ employee, dates, shifts, availability, branches, selected
 
 function ShiftCard({ shift, branches, onEdit }: { shift: Shift; branches: Branch[]; onEdit: (shift: Shift) => void }) {
   const warning = shift.warnings[0] ? scheduleWarningLabel(shift.warnings[0]) : null;
-  return <button type="button" onClick={() => onEdit(shift)} title={warning ?? undefined} className={`block w-full rounded-md border-l-[3px] px-1.5 py-0.5 text-left shadow-sm transition hover:-translate-y-px hover:shadow ${branchTone(shift.branchId, branches)}`}><span className="flex items-center gap-1"><span className="block min-w-0 flex-1 truncate text-[10px] font-black uppercase tracking-wide">{shift.branchName}</span>{warning && <span aria-label={warning} className="text-[9px] text-amber-600 dark:text-amber-300">⚠</span>}</span><span className="flex items-baseline gap-1 whitespace-nowrap text-xs font-bold leading-tight"><span>{shift.start}–{shift.end}</span>{shift.breakMinutes > 0 && <span className="text-[8px] font-medium opacity-70">{shift.breakMinutes}m</span>}</span></button>;
+  return <button type="button" onClick={() => onEdit(shift)} title={warning ?? undefined} className={`block w-full rounded-md border-l-[3px] px-1.5 py-0.5 text-left shadow-sm transition hover:-translate-y-px hover:shadow ${branchTone(shift.branchId, branches)}`}><span className="flex items-center gap-1"><span className="block min-w-0 flex-1 truncate text-[10px] font-black uppercase tracking-wide">{shift.branchName}</span>{warning && <span aria-label={warning} className="text-[9px] text-amber-600">⚠</span>}</span><span className="flex items-baseline gap-1 whitespace-nowrap text-xs font-bold leading-tight"><span>{shift.start}–{shift.end}</span>{shift.breakMinutes > 0 && <span className="text-[8px] font-medium opacity-70">{shift.breakMinutes}m</span>}</span></button>;
 }
 
 function MobileShift({ shift, branches, onEdit }: { shift: Shift; branches: Branch[]; onEdit: (shift: Shift) => void }) { return <button onClick={() => onEdit(shift)} className={`flex w-full items-center gap-3 rounded-xl border-l-4 p-3 text-left ${branchTone(shift.branchId, branches)}`}><Avatar name={shift.employeeName ?? "?"} /><span className="min-w-0 flex-1"><strong className="block truncate text-sm">{shift.employeeName ?? "Sin asignar"}</strong><span className="text-xs font-bold">{shift.start}–{shift.end}</span>{shift.breakMinutes > 0 && <span className="ml-2 text-[10px] opacity-75">{shift.breakMinutes}m</span>}</span><Icon name="more" /></button>; }
@@ -182,7 +182,7 @@ function ShiftDialog({ editor, model, target, onClose, onDuplicate }: { editor: 
     <div className="grid grid-cols-2 gap-3"><label className="text-sm font-semibold">Hora de entrada<input required name="startTime" type="time" defaultValue={shift?.start ?? "09:00"} className={`${field} mt-1`} /></label><label className="text-sm font-semibold">Hora de salida<input required name="endTime" type="time" defaultValue={shift?.end ?? "17:00"} className={`${field} mt-1`} /></label></div>
     <label className="block text-sm font-semibold">Descanso<input name="expectedBreakMinutes" type="number" min="0" max="480" defaultValue={shift?.breakMinutes ?? 30} className={`${field} mt-1`} /><span className="mt-1 block text-xs font-normal text-on-surface-variant">Minutos</span></label>
     {postPublish && <label className="block text-sm font-semibold">Motivo del cambio<input required name="reason" maxLength={200} placeholder="Ej. cambio solicitado por la persona" className={`${field} mt-1`} /></label>}
-    {shift?.warnings.length ? <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">{shift.warnings.map((warning) => <p key={warning}>{scheduleWarningLabel(warning)}</p>)}</div> : null}
+    {shift?.warnings.length ? <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{shift.warnings.map((warning) => <p key={warning}>{scheduleWarningLabel(warning)}</p>)}</div> : null}
     <div className="flex gap-2"><button type="button" className={`${secondary} flex-1`} onClick={onClose}>Cancelar</button><button className={`${primary} flex-1`}>{isEdit ? "Guardar cambios" : "Guardar turno"}</button></div>
   </form>{isEdit && <div className="mt-3 grid grid-cols-2 gap-2"><button className={secondary} onClick={() => onDuplicate(shift!)}><Icon name="copy" /><span className="ml-2">Duplicar</span></button><form action={deleteWorkforceShiftAction} ><input type="hidden" name="shiftId" value={shift!.id} /><input type="hidden" name="expectedVersion" value={shift!.version} /><input type="hidden" name="returnTo" value={target} />{postPublish && <input required name="reason" aria-label="Motivo para retirar" placeholder="Motivo para retirar" className={`${field} mb-2`} />}<button className="min-h-9 w-full rounded-lg border border-error/30 px-3 py-2 text-sm font-bold text-error">{postPublish ? "Retirar turno" : "Eliminar"}</button></form></div>}</Modal>;
 }

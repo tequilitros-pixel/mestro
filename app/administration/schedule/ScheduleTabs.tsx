@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CalendarIcon, GridIcon, ToolboxIcon, BookIcon } from "@/components/ui/icons";
 import { AppIconBadge } from "@/components/ui/AppIcon";
+import { PageHeader } from "@/components/ui/CompactUI";
 import ScheduleGrid from "./ScheduleGrid";
 import TemplatesEditor from "./TemplatesEditor";
 import TemplatesManager from "./TemplatesManager";
@@ -22,17 +23,12 @@ export default function ScheduleTabs() {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-col gap-2 border-b border-outline-variant pb-2.5 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">
-            Administración
-          </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-on-surface">
-            Horarios
-          </h1>
-        </div>
-
-        <div className="flex gap-1 overflow-x-auto" aria-label="Secciones de horarios">
+      <PageHeader
+        title="Horarios"
+        description="Administración"
+        className="border-b border-outline-variant pb-2.5"
+        actions={(
+          <div className="flex min-w-0 gap-1 overflow-x-auto" aria-label="Secciones de horarios">
           {TABS.map((t) => {
             const Icon = t.icon;
 
@@ -52,9 +48,10 @@ export default function ScheduleTabs() {
                 {t.label}
               </button>
             );
-          })}
-        </div>
-      </div>
+            })}
+          </div>
+        )}
+      />
 
       {tab === "horario" && <ScheduleGrid />}
       {tab === "solicitudes" && <ShiftRequestsManager />}

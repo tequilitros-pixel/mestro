@@ -359,7 +359,7 @@ export default function ShiftModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="shift-panel-title"
-        className="flex h-full w-full max-w-[460px] flex-col overflow-hidden border-l border-outline-variant bg-surface-container shadow-2xl"
+        className="flex h-full w-full max-w-[460px] flex-col overflow-hidden border-l border-outline-variant bg-surface-container shadow-[0_12px_32px_rgb(0_0_0/0.24)]"
       >
         <header className="compact-modal-header flex shrink-0 items-center justify-between border-b border-outline-variant">
           <h2 id="shift-panel-title" className="text-lg font-bold text-on-surface">

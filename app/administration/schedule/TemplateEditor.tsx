@@ -262,7 +262,7 @@ export default function TemplateEditor({
                   <button
                     key={s.id}
                     onClick={() => setModal({ mode: "edit", shift: s })}
-                    className="w-full rounded-lg bg-[#3a3a3d] px-2.5 py-2 text-center text-[10px] font-black uppercase tracking-widest text-white/90 transition hover:brightness-110"
+                    className="w-full rounded-lg bg-primary px-2.5 py-2 text-center text-[10px] font-black uppercase tracking-widest text-on-primary transition hover:bg-primary/85"
                   >
                     Descanso{s.user ? ` · ${s.user.name}` : ""}
                   </button>

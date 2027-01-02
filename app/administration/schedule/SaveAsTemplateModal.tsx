@@ -53,7 +53,7 @@ export default function SaveAsTemplateModal({
 
   return (
     <div className="fixed inset-0 z-[110] flex items-center justify-center bg-surface-dim/80 p-3 sm:p-6">
-      <div className="w-full max-w-md rounded-3xl border border-outline-variant bg-surface-container p-6 shadow-2xl">
+      <div className="w-full max-w-md rounded-2xl border border-outline-variant bg-surface-container p-6 shadow-[0_12px_32px_rgb(0_0_0/0.24)]">
         <h2 className="text-xl font-bold text-on-surface">Guardar semana como plantilla</h2>
         <p className="mt-1 text-sm text-on-surface-variant">
           Copia esta semana (empleados, sucursales, horarios y descansos) como plantilla

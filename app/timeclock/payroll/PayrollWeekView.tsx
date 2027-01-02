@@ -585,7 +585,7 @@ export default function PayrollWeekView() {
                                   : (employee.approval.history?.length ?? 0) > 0 ? "Por reaprobación" : "Pendiente"}
                             </button>
                             {employee.signature?.signedAt ? (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 px-2 py-0.5 text-[9px] font-black text-emerald-800 dark:text-emerald-300" title={`Firmado digitalmente el ${formatDateTime(employee.signature.signedAt)}`}>
+                              <span className="inline-flex items-center gap-1 rounded-full bg-tertiary-fixed-dim/15 px-2 py-0.5 text-[9px] font-black text-tertiary-fixed-dim" title={`Firmado digitalmente el ${formatDateTime(employee.signature.signedAt)}`}>
                                 ✓ Firmado
                               </span>
                             ) : (employee.approval.status === "APROBADA" || employee.approval.status === "PAGADA" || table.period.status === "APROBADA" || table.period.status === "PAGADA") && employee.totalHours > 0 ? (
@@ -1078,7 +1078,7 @@ function EmployeeDetailModal({
                   </div>
                 )}
                 {detail.signature?.signedAt && (
-                  <div className="w-full flex items-center justify-between gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-xs text-emerald-800 dark:text-emerald-300">
+                  <div className="w-full flex items-center justify-between gap-3 rounded-lg border border-tertiary-fixed-dim/30 bg-tertiary-fixed-dim/10 p-2.5 text-xs text-tertiary-fixed-dim">
                     <div className="flex items-center gap-2">
                       <span className="text-base">✍️</span>
                       <div>
@@ -1092,7 +1092,7 @@ function EmployeeDetailModal({
                       <img
                         src={detail.signature.signatureData}
                         alt="Firma del trabajador"
-                        className="h-9 max-w-[120px] object-contain rounded bg-white/90 p-0.5 border border-emerald-400/40"
+                        className="h-9 max-w-[120px] object-contain rounded bg-white/90 p-0.5 border border-tertiary-fixed-dim/40"
                       />
                     )}
                   </div>
