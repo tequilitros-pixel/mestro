@@ -708,7 +708,7 @@ export default async function BranchCountStatisticsPage({
               física y el cierre. No es correcto reconocer esas diferencias como pérdidas
               sin conciliarlas; el importe es bruto y no modifica las existencias.
             </p>
-            <p className="mb-3 font-bold text-amber-400">{formatMoney(totalReviewCost)} pendientes de verificación ({reviewRows.length} registros)</p>
+            <p className="mb-3 font-bold text-amber-700">{formatMoney(totalReviewCost)} pendientes de verificación ({reviewRows.length} registros)</p>
             <div className="space-y-2">
               {reviewRows.slice(0, 12).map((row) => (
                 <Link
@@ -720,9 +720,9 @@ export default async function BranchCountStatisticsPage({
                     <strong className="block">{row.productName} · {row.branchName}</strong>
                     <span className="block text-xs text-on-surface-variant">{formatDate(row.countDate)} · {row.countCode}</span>
                     <span className="block text-xs text-on-surface-variant">Teórico: {formatQuantity(row.expected, row.product)} · Contado: {formatQuantity(row.actual ?? 0, row.product)}</span>
-                    <span className="block text-xs font-medium text-amber-400">{row.reviewReasons.join(" · ")}</span>
+                    <span className="block text-xs font-medium text-amber-700">{row.reviewReasons.join(" · ")}</span>
                   </span>
-                  <span className="font-bold text-amber-400">{row.surplus > 0 ? "Sobrante" : "Faltante"}: {formatMoney(row.reviewCost)} en revisión</span>
+                  <span className="font-bold text-amber-700">{row.surplus > 0 ? "Sobrante" : "Faltante"}: {formatMoney(row.reviewCost)} en revisión</span>
                 </Link>
               ))}
             </div>
@@ -818,7 +818,7 @@ export default async function BranchCountStatisticsPage({
                             🔴 Crítico
                           </span>
                         ) : b.riskLevel === "ATTENTION" ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-bold text-amber-400">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-bold text-amber-700">
                             🟡 Atención
                           </span>
                         ) : (
@@ -853,7 +853,7 @@ export default async function BranchCountStatisticsPage({
                           <span className="text-emerald-400">$0.00</span>
                         )}
                         {b.reviewCost > 0 && (
-                          <span className="block text-xs font-medium text-amber-400">
+                          <span className="block text-xs font-medium text-amber-700">
                             {formatMoney(b.reviewCost)} en revisión
                           </span>
                         )}
@@ -920,7 +920,7 @@ export default async function BranchCountStatisticsPage({
                               {c.missingProducts} faltantes
                             </span>
                             {c.unjustifiedCount > 0 ? (
-                              <span className="block text-[11px] text-amber-400">
+                              <span className="block text-[11px] text-amber-700">
                                 {c.unjustifiedCount} sin justificar
                               </span>
                             ) : (
@@ -929,7 +929,7 @@ export default async function BranchCountStatisticsPage({
                               </span>
                             )}
                             {c.staleRows > 0 && (
-                              <span className="block text-[11px] font-medium text-amber-400">
+                              <span className="block text-[11px] font-medium text-amber-700">
                                 {c.staleRows} capturas con movimientos posteriores
                               </span>
                             )}
@@ -945,7 +945,7 @@ export default async function BranchCountStatisticsPage({
                           <span className="text-emerald-400">$0.00</span>
                         )}
                         {c.reviewCost > 0 && (
-                          <span className="block text-xs font-medium text-amber-400">
+                          <span className="block text-xs font-medium text-amber-700">
                             {formatMoney(c.reviewCost)} en revisión
                           </span>
                         )}
@@ -999,7 +999,7 @@ export default async function BranchCountStatisticsPage({
                       </div>
                     </div>
                     {prod.reasons.length > 0 && (
-                      <p className="mt-2 text-[11px] text-amber-400 bg-amber-500/10 rounded-md px-2 py-0.5 inline-block">
+                      <p className="mt-2 text-[11px] text-amber-700 bg-amber-500/10 rounded-md px-2 py-0.5 inline-block">
                         Motivos registrados: {prod.reasons.slice(0, 2).join(" · ")}
                       </p>
                     )}
@@ -1159,7 +1159,7 @@ function SummaryCard({
     highlight === "error"
       ? "text-error"
       : highlight === "warning"
-      ? "text-amber-400"
+      ? "text-amber-700"
       : highlight === "success"
       ? "text-emerald-400"
       : "text-on-surface";
@@ -1221,7 +1221,7 @@ function CountTable({
               <td className="px-3 py-2">
                 <span className="font-semibold text-on-surface">{row.productName}</span>
                 {row.requiresReview && (
-                  <span className="block text-xs font-semibold text-amber-400">
+                  <span className="block text-xs font-semibold text-amber-700">
                     Saldo extraordinario: requiere revisión
                   </span>
                 )}

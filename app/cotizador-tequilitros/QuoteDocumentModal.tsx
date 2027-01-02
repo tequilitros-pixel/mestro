@@ -199,7 +199,7 @@ export default function QuoteDocumentModal({
               className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
                 isContract
                   ? "bg-purple-500/20 text-purple-400 border border-purple-500/30"
-                  : "bg-amber-500/20 text-amber-400 border border-amber-500/30"
+                  : "bg-amber-500/20 text-amber-700 border border-amber-500/30"
               }`}
             >
               {isContract ? "CONTRATO Y RECIBO OFICIAL" : "COTIZACIÓN FORMAL"}
@@ -533,7 +533,7 @@ export default function QuoteDocumentModal({
               </div>
             ) : (
               <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-on-surface-variant print:border-gray-300 print:bg-gray-50 print:text-black">
-                <p className="font-bold text-amber-400 print:text-black uppercase tracking-wider">
+                <p className="font-bold text-amber-700 print:text-black uppercase tracking-wider">
                   ⚠️ Instrucciones para Congelar Fecha
                 </p>
                 <p className="mt-1.5">

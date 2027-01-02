@@ -149,7 +149,7 @@ export default function CountItemsList({
               </span>
             )}
             {notesCount > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 font-bold text-amber-400">
+              <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 font-bold text-amber-700">
                 {notesCount} con justificación / merma
               </span>
             )}
@@ -235,7 +235,7 @@ export default function CountItemsList({
               className={`rounded-lg px-3 py-1.5 transition ${
                 statusFilter === "NOTES"
                   ? "bg-amber-500 text-slate-950 font-bold"
-                  : "border border-outline-variant bg-background text-amber-400 hover:text-amber-300"
+                  : "border border-outline-variant bg-background text-amber-700 hover:text-amber-900"
               }`}
             >
               Con Justificación ({notesCount})

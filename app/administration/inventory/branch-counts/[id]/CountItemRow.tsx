@@ -251,15 +251,15 @@ export default function CountItemRow({
 
           {/* Badge de Justificación / Merma si existe */}
           {savedNotes && (
-            <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-300">
-              <AlertIcon className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-700">
+              <AlertIcon className="h-3.5 w-3.5 shrink-0 text-amber-600" />
               <span className="font-medium">Merma / Nota:</span>
               <span className="truncate max-w-[200px] sm:max-w-xs">{savedNotes}</span>
               {editable && (
                 <button
                   type="button"
                   onClick={() => setShowNotesEditor(true)}
-                  className="ml-1 text-amber-200 hover:text-white"
+                  className="ml-1 text-amber-700 hover:text-amber-900"
                   title="Editar justificación"
                 >
                   <PencilIcon className="h-3 w-3" />
@@ -440,7 +440,7 @@ export default function CountItemRow({
                   <button
                     type="button"
                     onClick={() => setShowNotesEditor(true)}
-                    className="text-amber-400 underline hover:text-amber-300 ml-1"
+                    className="text-amber-700 underline hover:text-amber-900 ml-1"
                   >
                     ¿Justificar merma?
                   </button>
@@ -506,7 +506,7 @@ export default function CountItemRow({
                   </>
                 )}
                 {item.flowReconciles === false && (
-                  <p className="mt-1 text-xs text-amber-400">Los movimientos no concilian con el saldo teórico; revisar historial.</p>
+                  <p className="mt-1 text-xs text-amber-700">Los movimientos no concilian con el saldo teórico; revisar historial.</p>
                 )}
               </div>
             )}
@@ -535,7 +535,7 @@ export default function CountItemRow({
         <div className="mt-3 rounded-xl border border-outline-variant bg-surface-container p-3 space-y-2.5 animate-in fade-in duration-150">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-on-surface">
-              <AlertIcon className="h-4 w-4 text-amber-400" />
+              <AlertIcon className="h-4 w-4 text-amber-600" />
               <span>Justificación de merma o discrepancia</span>
             </div>
             <button
