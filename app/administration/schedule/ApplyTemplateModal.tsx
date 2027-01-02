@@ -105,7 +105,7 @@ export default function ApplyTemplateModal({
 
   return (
     <div className="fixed inset-0 z-[110] flex items-center justify-center bg-surface-dim/80 p-3 sm:p-6">
-      <div className="flex max-h-[94vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-outline-variant bg-surface-container shadow-2xl">
+      <div className="flex max-h-[94vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface-container shadow-[0_12px_32px_rgb(0_0_0/0.24)]">
         <header className="flex shrink-0 items-center justify-between border-b border-outline-variant px-6 py-5">
           <div>
             <h2 className="text-xl font-bold text-on-surface">Aplicar plantilla</h2>

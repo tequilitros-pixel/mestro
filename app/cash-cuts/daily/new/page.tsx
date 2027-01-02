@@ -254,9 +254,9 @@ export default function NuevoCortePage() {
 
       {openedCut && (
         <div role="dialog" aria-modal="true" aria-labelledby="event-stock-warning-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-lg space-y-4 rounded-2xl border border-outline-variant bg-surface p-5 shadow-2xl">
+          <div className="w-full max-w-lg space-y-4 rounded-2xl border border-outline-variant bg-surface p-5 shadow-[0_12px_32px_rgb(0_0_0/0.24)]">
             <div>
-              <p className="text-sm font-semibold text-amber-500">Corte abierto correctamente</p>
+              <p className="text-sm font-semibold text-tertiary-fixed-dim">Corte abierto correctamente</p>
               <h2 id="event-stock-warning-title" className="mt-1 text-xl font-bold text-on-surface">
                 ¿Te hacen falta estos productos para trabajar?
               </h2>
@@ -272,15 +272,15 @@ export default function NuevoCortePage() {
                     <span className="font-medium text-on-surface">{item.product}</span>
                     {item.note && <p className="text-xs text-on-surface-variant">{item.note}</p>}
                   </div>
-                  <span className="shrink-0 font-semibold text-amber-500">
+                  <span className="shrink-0 font-semibold text-amber-700">
                     {item.missing > 0 ? `Faltan ${item.missing.toLocaleString("es-MX")} ${item.unit}` : "Revisar"}
                   </span>
                 </li>
               ))}
             </ul>
-            <button type="button" autoFocus onClick={() => router.push(`/cash-cuts/daily/${openedCut.id}`)} className="min-h-12 w-full rounded-xl bg-primary px-5 font-bold text-on-primary">
+            <Button type="button" size="lg" className="w-full" autoFocus onClick={() => router.push(`/cash-cuts/daily/${openedCut.id}`)}>
               Aceptar y continuar al corte
-            </button>
+            </Button>
           </div>
         </div>
       )}

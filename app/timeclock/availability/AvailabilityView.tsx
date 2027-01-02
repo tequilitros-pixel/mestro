@@ -10,6 +10,7 @@ import {
   type AvailabilityReasonKind,
 } from "@/app/actions/availability";
 import { addDaysToDateOnly, mondayOfWeek, todayDateOnly } from "@/lib/dateOnly";
+import { PageHeader } from "@/components/ui/CompactUI";
 
 const DAY_NAMES = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 const TYPE_OPTIONS: { value: AvailabilityKind; label: string; help: string }[] = [
@@ -108,11 +109,10 @@ export default function AvailabilityView() {
   return (
     <main className="min-h-screen bg-background px-4 py-6 text-on-surface">
       <div className="mx-auto max-w-2xl space-y-5">
-        <header>
+        <div>
           <Link href="/timeclock" className="text-sm font-semibold text-on-surface-variant">← Horario</Link>
-          <h1 className="mt-3 text-3xl font-bold">Mi disponibilidad</h1>
-          <p className="mt-1 text-sm text-on-surface-variant">Indica cuándo puedes trabajar. Esto no modifica turnos publicados.</p>
-        </header>
+          <PageHeader title="Mi disponibilidad" description="Indica cuándo puedes trabajar. Esto no modifica turnos publicados." className="mt-3" />
+        </div>
 
         <section className="rounded-2xl border border-outline-variant bg-surface-container p-4">
           <div className="flex items-center justify-between gap-3">

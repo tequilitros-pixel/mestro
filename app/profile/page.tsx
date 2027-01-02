@@ -1,6 +1,9 @@
 import { getCurrentUser } from "@/lib/auth";
 import { changePasswordAction } from "@/app/actions/changePassword";
 import { PushNotificationSettings } from "@/components/notifications/PushNotificationSettings";
+import { PageHeader } from "@/components/ui/CompactUI";
+import { Card } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 
@@ -36,29 +39,24 @@ export default async function ProfilePage({
 
   return (
     <main className="mx-auto max-w-md space-y-8 p-6 text-on-surface">
-      <div>
-        <p className="font-mono text-sm uppercase tracking-[0.3em] text-on-surface-variant">
-          MAESTRO
-        </p>
-        <h1 className="mt-2 text-3xl font-bold text-primary">Mi perfil</h1>
-      </div>
+      <PageHeader title="Mi perfil" />
 
-      <section className="rounded-xl border border-outline-variant bg-surface-container p-6">
-        <p className="text-lg font-semibold text-primary">{user.name}</p>
+      <Card size="panel" role="region" aria-label="Datos de la cuenta">
+        <p className="text-lg font-semibold text-on-surface">{user.name}</p>
         <p className="text-sm text-on-surface-variant">
           {ROLE_LABELS[user.role] ?? user.role}
         </p>
-      </section>
+      </Card>
 
-      <section className="rounded-xl border border-outline-variant bg-surface-container p-6">
-        <h2 className="mb-4 text-xl font-semibold text-primary">Notificaciones</h2>
+      <Card size="panel" role="region" aria-label="Notificaciones">
+        <h2 className="mb-4 text-xl font-semibold text-on-surface">Notificaciones</h2>
         <PushNotificationSettings
           vapidPublicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? null}
         />
-      </section>
+      </Card>
 
-      <section className="rounded-xl border border-outline-variant bg-surface-container p-6">
-        <h2 className="mb-4 text-xl font-semibold text-primary">Cambiar contraseña</h2>
+      <Card size="panel" role="region" aria-label="Cambiar contraseña">
+        <h2 className="mb-4 text-xl font-semibold text-on-surface">Cambiar contraseña</h2>
 
         {success && (
           <p className="mb-4 rounded-xl bg-tertiary-fixed-dim/20 px-4 py-3 text-sm text-tertiary-fixed-dim">
@@ -106,17 +104,14 @@ export default async function ProfilePage({
             />
           </div>
 
-          <button
-            type="submit"
-            className="w-full rounded-xl bg-primary text-on-primary font-bold py-3 transition duration-150 ease-out hover:scale-[1.04] hover:opacity-90 active:scale-[0.97]"
-          >
+          <Button type="submit" size="lg" className="w-full">
             Actualizar contraseña
-          </button>
+          </Button>
         </form>
-      </section>
+      </Card>
 
-      <section className="rounded-xl border border-outline-variant bg-surface-container p-6 space-y-3">
-        <h2 className="text-lg font-semibold text-primary">Gestión de la cuenta</h2>
+      <Card size="panel" role="region" aria-label="Gestión de la cuenta" className="space-y-3">
+        <h2 className="text-lg font-semibold text-on-surface">Gestión de la cuenta</h2>
         <p className="text-xs leading-relaxed text-on-surface-variant">
           Las cuentas de Maestro son administradas por Destiladora del Norte para su personal y operadores autorizados. Si necesitas solicitar la baja de tu usuario o la eliminación de tus datos personales, puedes gestionarlo directamente a través del área de administración o soporte técnico.
         </p>
@@ -134,7 +129,7 @@ export default async function ProfilePage({
             Solicitar eliminación de datos personales
           </Link>
         </div>
-      </section>
+      </Card>
     </main>
   );
 }

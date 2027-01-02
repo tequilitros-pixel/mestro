@@ -120,11 +120,11 @@ export function PayrollSmartAudit({
 
   if (alerts.length === 0) {
     return (
-      <div className="flex items-center gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-50/50 p-3.5 text-emerald-900 dark:border-emerald-900/40 dark:bg-emerald-950/20 dark:text-emerald-300">
+      <div className="flex items-center gap-3 rounded-2xl border border-tertiary-fixed-dim/30 bg-tertiary-container p-3.5 text-on-tertiary-container">
         <span className="text-lg">✨</span>
         <div className="text-xs">
           <p className="font-bold">Auditoría inteligente en orden</p>
-          <p className="text-emerald-700 dark:text-emerald-400">Todos los colaboradores cumplen con la jornada de 40 hrs y tarifas verificadas.</p>
+          <p className="text-on-tertiary-container">Todos los colaboradores cumplen con la jornada de 40 hrs y tarifas verificadas.</p>
         </div>
       </div>
     );
@@ -151,10 +151,10 @@ export function PayrollSmartAudit({
             alert.type === "danger"
               ? "border-error/40 bg-error/10 text-error"
               : alert.type === "warning"
-              ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+              ? "border-amber-500/40 bg-amber-500/10 text-amber-800"
               : alert.type === "success"
-              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
-              : "border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-300";
+              ? "border-tertiary-fixed-dim/40 bg-tertiary-fixed-dim/10 text-tertiary-fixed-dim"
+              : "border-sky-500/40 bg-sky-500/10 text-sky-800";
 
           return (
             <div

@@ -175,9 +175,9 @@ export default function TemplatesEditor() {
 
   return (
     <div className="space-y-6">
-      <section className="overflow-hidden rounded-3xl border border-primary/25 bg-surface-container">
+      <section className="overflow-hidden rounded-2xl border border-primary/25 bg-surface-container">
         <div className="border-b border-outline-variant bg-primary/[0.06] p-6 sm:p-8">
-          <p className="font-mono text-xs font-black uppercase tracking-[0.3em] text-on-surface-variant">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
             Plantillas de sucursal
           </p>
 

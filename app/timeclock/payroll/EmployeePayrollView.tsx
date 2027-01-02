@@ -562,7 +562,7 @@ export default function EmployeePayrollView({
                             {(item.status === "PAGADA" || item.status === "APROBADA") && (
                               <div className="flex flex-wrap items-center gap-2 pt-1">
                                 {isSigned ? (
-                                  <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                                  <span className="inline-flex items-center gap-1.5 rounded-xl bg-tertiary-fixed-dim/15 px-3 py-2 text-xs font-bold text-tertiary-fixed-dim">
                                     ✓ Firma registrada {signedDate && `el ${formatApprovalDate(signedDate)}`}
                                   </span>
                                 ) : (
